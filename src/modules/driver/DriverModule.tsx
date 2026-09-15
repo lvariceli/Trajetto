@@ -1,119 +1,172 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Módulo completo do motorista (Trajetto Driver).
+ *
+ * Roda dentro da aplicação combinada ou de forma 100% autônoma (PWA standalone).
+ * Todos os dados vêm do `DriverDataProvider`, que fala com a API e mantém o
+ * cache offline — as telas não sabem se estão online.
  */
 
-import React from 'react';
-import { ActiveTab, DriverCustomRoute, DriverExpense, DriverIncome } from '../../types';
-import { DriverRoutesScreen } from '../../screens/DriverRoutesScreen';
-import { DriverTrajectoryScreen } from '../../screens/DriverTrajectoryScreen';
-import { DriverEfficiencyScreen } from '../../screens/DriverEfficiencyScreen';
+import React, { Suspense, lazy } from 'react';
+
 import { DriverExecutionScreen } from '../../screens/DriverExecutionScreen';
-import { DriverFinanceScreen } from '../../screens/DriverFinanceScreen';
-import { DriverProfileScreen } from '../../screens/DriverProfileScreen';
+import { DriverRoutesScreen } from '../../screens/DriverRoutesScreen';
+import { useDriverData } from '../../state/DriverDataProvider';
+import type { ActiveTab, AppMode } from '../../types';
+
+// Rotas e Entregas são as telas do dia a dia e entram no bundle principal. As
+// demais — que carregam Recharts e formulários longos — só são baixadas quando
+// o motorista abre a aba, poupando dados na primeira abertura em 4G.
+const DriverTrajectoryScreen = lazy(() =>
+  import('../../screens/DriverTrajectoryScreen').then((m) => ({ default: m.DriverTrajectoryScreen }))
+);
+const DriverEfficiencyScreen = lazy(() =>
+  import('../../screens/DriverEfficiencyScreen').then((m) => ({ default: m.DriverEfficiencyScreen }))
+);
+const DriverFinanceScreen = lazy(() =>
+  import('../../screens/DriverFinanceScreen').then((m) => ({ default: m.DriverFinanceScreen }))
+);
+const DriverVehicleCostScreen = lazy(() =>
+  import('../../screens/DriverVehicleCostScreen').then((m) => ({
+    default: m.DriverVehicleCostScreen,
+  }))
+);
+const DriverProfileScreen = lazy(() =>
+  import('../../screens/DriverProfileScreen').then((m) => ({ default: m.DriverProfileScreen }))
+);
+
+const ScreenFallback: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center py-24">
+    <span className="material-symbols-outlined text-[28px] text-primary animate-spin">
+      progress_activity
+    </span>
+  </div>
+);
 
 export interface DriverModuleProps {
   currentTab: ActiveTab;
   onNavigate: (tab: ActiveTab) => void;
-  driverRoutes: DriverCustomRoute[];
-  onUpdateDriverRoutes: React.Dispatch<React.SetStateAction<DriverCustomRoute[]>>;
-  activeDriverRouteId: string;
-  onSelectActiveRouteId: (id: string) => void;
-  driverExpenses: DriverExpense[];
-  onUpdateDriverExpenses: React.Dispatch<React.SetStateAction<DriverExpense[]>>;
-  driverIncomes: DriverIncome[];
-  onUpdateDriverIncomes: React.Dispatch<React.SetStateAction<DriverIncome[]>>;
-  onSwitchMode?: (mode: 'empresa' | 'motorista') => void;
+  onSwitchMode?: (mode: AppMode) => void;
   isStandalone?: boolean;
 }
 
-/**
- * Módulo Completo do Motorista (Trajetto Driver).
- * Pode rodar dentro da aplicação combinada ou de forma 100% autônoma (Standalone PWA).
- */
 export const DriverModule: React.FC<DriverModuleProps> = ({
   currentTab,
   onNavigate,
-  driverRoutes,
-  onUpdateDriverRoutes,
-  activeDriverRouteId,
-  onSelectActiveRouteId,
-  driverExpenses,
-  onUpdateDriverExpenses,
-  driverIncomes,
-  onUpdateDriverIncomes,
   onSwitchMode,
-  isStandalone = false,
 }) => {
+  const {
+    routes,
+    setRoutes,
+    expenses,
+    setExpenses,
+    incomes,
+    setIncomes,
+    carriers,
+    saveCarriers,
+    profile,
+    saveProfile,
+    activeRouteId,
+    selectRoute,
+    optimizeRoute,
+    loading,
+  } = useDriverData();
+
+  const currentRouteId = activeRouteId ?? routes[0]?.id ?? '';
+
+  if (loading && routes.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center gap-3 py-24">
+        <span className="material-symbols-outlined text-[32px] text-primary animate-spin">
+          progress_activity
+        </span>
+        <p className="font-body-md text-body-md text-on-surface-variant">
+          Carregando sua operação…
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <>
-      {/* 1. Rotas: Cadastrar novas rotas de forma clean e gerenciar lista */}
+    <Suspense fallback={<ScreenFallback />}>
+      {/* 1. Rotas: planejamento do dia, importação, rentabilidade e arquivo */}
       {currentTab === 'driver-rotas' && (
         <DriverRoutesScreen
           onNavigate={onNavigate}
-          driverRoutes={driverRoutes}
-          onUpdateDriverRoutes={onUpdateDriverRoutes}
-          activeRouteId={activeDriverRouteId}
-          onSelectActiveRouteId={onSelectActiveRouteId}
-          onSelectRouteId={onSelectActiveRouteId}
-          driverExpenses={driverExpenses}
-          onUpdateDriverExpenses={onUpdateDriverExpenses}
-          driverIncomes={driverIncomes}
-          onUpdateDriverIncomes={onUpdateDriverIncomes}
+          driverRoutes={routes}
+          onUpdateDriverRoutes={setRoutes}
+          activeRouteId={currentRouteId}
+          onSelectActiveRouteId={selectRoute}
+          onSelectRouteId={selectRoute}
+          driverExpenses={expenses}
+          onUpdateDriverExpenses={setExpenses}
+          driverIncomes={incomes}
+          onUpdateDriverIncomes={setIncomes}
+          carriers={carriers}
+          onUpdateCarriers={saveCarriers}
+          profile={profile}
+          onOptimizeRoute={optimizeRoute}
         />
       )}
 
-      {/* 2. Trajeto / Roteirização: Sequenciamento de paradas e mapa interativo */}
+      {/* 2. Trajeto: sequenciamento de paradas e mapa (acessível pelas Rotas) */}
       {currentTab === 'driver-trajeto' && (
         <DriverTrajectoryScreen
           onNavigate={onNavigate}
-          driverRoutes={driverRoutes}
-          onUpdateDriverRoutes={onUpdateDriverRoutes}
-          activeRouteId={activeDriverRouteId}
-          onSelectActiveRouteId={onSelectActiveRouteId}
+          driverRoutes={routes}
+          onUpdateDriverRoutes={setRoutes}
+          activeRouteId={currentRouteId}
+          onSelectActiveRouteId={selectRoute}
         />
       )}
 
-      {/* 3. Eficiência: Gráficos de Ocupação volumétrica (m3), carga e calculadora */}
+      {/* 3. Eficiência: cubagem, economia de km e pacing horário */}
       {currentTab === 'driver-eficiencia' && (
         <DriverEfficiencyScreen
           onNavigate={onNavigate}
-          driverRoutes={driverRoutes}
-          activeRouteId={activeDriverRouteId}
-          onSelectActiveRouteId={onSelectActiveRouteId}
+          driverRoutes={routes}
+          activeRouteId={currentRouteId}
+          onSelectActiveRouteId={selectRoute}
         />
       )}
 
-      {/* 4. Entregas em Campo: Baixa rápida, canhotos e comprovantes */}
+      {/* 4. Execução: baixa com POD, insucesso e navegação GPS */}
       {currentTab === 'driver-entregas' && (
         <DriverExecutionScreen
           onNavigate={onNavigate}
-          driverRoutes={driverRoutes}
-          onUpdateDriverRoutes={onUpdateDriverRoutes}
-          activeRouteId={activeDriverRouteId}
+          driverRoutes={routes}
+          onUpdateDriverRoutes={setRoutes}
+          activeRouteId={currentRouteId}
         />
       )}
 
-      {/* 5. Financeiro: Despesas, recebimentos e lucros líquidos */}
+      {/* 5. Financeiro: despesas, recebimentos e fechamento PIX */}
       {currentTab === 'driver-financeiro' && (
         <DriverFinanceScreen
           onNavigate={onNavigate}
-          driverExpenses={driverExpenses}
-          onUpdateDriverExpenses={onUpdateDriverExpenses}
-          driverIncomes={driverIncomes}
-          onUpdateDriverIncomes={onUpdateDriverIncomes}
-          driverRoutes={driverRoutes}
-          activeRouteId={activeDriverRouteId}
+          driverExpenses={expenses}
+          onUpdateDriverExpenses={setExpenses}
+          driverIncomes={incomes}
+          onUpdateDriverIncomes={setIncomes}
+          driverRoutes={routes}
+          activeRouteId={currentRouteId}
         />
       )}
 
-      {/* 6. Perfil / PIX */}
+      {/* 6. Custo operacional do veículo */}
+      {currentTab === 'driver-custos' && <DriverVehicleCostScreen onNavigate={onNavigate} />}
+
+      {/* 7. Perfil, veículo, PIX e transportadoras parceiras */}
       {currentTab === 'driver-perfil' && (
         <DriverProfileScreen
           onNavigate={onNavigate}
           onSwitchMode={onSwitchMode}
+          profile={profile}
+          onSaveProfile={saveProfile}
         />
       )}
-    </>
+    </Suspense>
   );
 };

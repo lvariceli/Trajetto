@@ -1,0 +1,47 @@
+{
+  "name": "Trajetto Driver",
+  "short_name": "Trajetto",
+  "description": "App do entregador autônomo: rotas do dia, baixa com comprovante digital, controle de diária e custo do veículo.",
+  "start_url": "/?mode=motorista&standalone=true",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1326",
+  "theme_color": "#0b1326",
+  "lang": "pt-BR",
+  "categories": ["business", "productivity", "navigation"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Entregas de hoje",
+      "short_name": "Entregas",
+      "url": "/?mode=motorista&standalone=true#driver-entregas",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Fechamento do dia",
+      "short_name": "Financeiro",
+      "url": "/?mode=motorista&standalone=true#driver-financeiro",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

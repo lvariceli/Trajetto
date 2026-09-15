@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { DriverCustomRoute, ActiveTab, DriverProfileConfig } from '../types';
-import { INITIAL_DRIVER_PROFILE } from '../constants/assets';
-import { DriverEfficiencyUtilizationWidget } from '../components/DriverEfficiencyUtilizationWidget';
+import { LazyEfficiencyWidget as DriverEfficiencyUtilizationWidget } from '../components/LazyEfficiencyWidget';
 import { RouteProfitabilityCalculator } from '../components/RouteProfitabilityCalculator';
+import { useDriverData } from '../state/DriverDataProvider';
 
 interface DriverEfficiencyScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -19,14 +19,9 @@ export const DriverEfficiencyScreen: React.FC<DriverEfficiencyScreenProps> = ({
 }) => {
   const currentRoute = driverRoutes.find((r) => r.id === activeRouteId) || driverRoutes[0];
 
-  const profile: DriverProfileConfig = (() => {
-    try {
-      const saved = localStorage.getItem('rotasmart_driver_profile');
-      return saved ? { ...INITIAL_DRIVER_PROFILE, ...JSON.parse(saved) } : INITIAL_DRIVER_PROFILE;
-    } catch {
-      return INITIAL_DRIVER_PROFILE;
-    }
-  })();
+  // O perfil (consumo, preço do combustível, taxas) vem da API pelo provider,
+  // para os gráficos usarem exatamente os mesmos parâmetros do financeiro.
+  const { profile }: { profile: DriverProfileConfig } = useDriverData();
 
   const [activeSubTab, setActiveSubTab] = useState<'eficiencia' | 'rentabilidade'>('eficiencia');
 

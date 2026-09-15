@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { DriverDeliveryStop, DriverCustomRoute } from '../types';
+import React, { useEffect, useState } from 'react';
+import { DriverDeliveryStop, DriverCustomRoute, DriverProofOfDelivery } from '../types';
+import { fetchProof } from '../api/driverApi';
+import { copyToClipboard } from '../utils/media';
 
 interface DriverDeliveryProofModalProps {
   isOpen: boolean;
@@ -15,14 +17,42 @@ export const DriverDeliveryProofModal: React.FC<DriverDeliveryProofModalProps> =
   route,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [pod, setPod] = useState<DriverProofOfDelivery | null>(null);
+
+  // O comprovante autenticado (foto, assinatura, GPS e hash) é emitido pelo
+  // servidor na baixa — buscamos ao abrir para exibir a versão oficial.
+  useEffect(() => {
+    if (!isOpen || !stop || !route || stop.status !== 'entregue') {
+      setPod(null);
+      return;
+    }
+    let cancelled = false;
+    fetchProof(route.id, stop.id)
+      .then(({ pod: result }) => {
+        if (!cancelled) setPod(result);
+      })
+      .catch(() => {
+        // Offline ou POD legado: seguimos com o que está no estado local.
+        if (!cancelled) setPod(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, route, stop]);
 
   if (!isOpen || !stop) return null;
 
-  const carrierName = stop.carrierName || route?.companyName || 'Transportadora Parceira';
-  const deliveryDate = stop.completedDate || route?.date || 'Data não registrada';
-  const deliveryTime = stop.completedAt || 'Horário registrado';
+  const carrierName = pod?.carrierName || stop.carrierName || route?.companyName || 'Transportadora Parceira';
+  const deliveryDate = pod?.deliveredDate || stop.completedDate || route?.date || 'Data não registrada';
+  const deliveryTime = pod?.deliveredTime || stop.completedAt || 'Horário registrado';
   const isDelivered = stop.status === 'entregue';
   const isFailed = stop.status === 'insucesso';
+
+  const photoSrc = pod?.photoUrl ?? (stop.proofPhoto?.startsWith('data:') ? stop.proofPhoto : undefined);
+  const signatureSrc =
+    pod?.signatureUrl ?? (stop.signatureData?.startsWith('data:') ? stop.signatureData : undefined);
+  const coords = pod?.coords ?? stop.deliveryCoords;
+  const authenticityHash = pod?.authenticityHash ?? stop.proofHash;
 
   const proofText = `📦 *COMPROVANTE DE ENTREGA DIGITAL - TRAJETTO*
 ---------------------------------------
@@ -34,12 +64,17 @@ export const DriverDeliveryProofModal: React.FC<DriverDeliveryProofModalProps> =
 • Recebido por: ${stop.receiverName || stop.clientName}
 • Documento: ${stop.receiverDoc || 'Identificado na entrega'}
 • Vínculo: ${stop.receiverRelation || 'Próprio Destinatário'}
-• Status: ${isDelivered ? '✅ ENTREGUE COM SUCESSO' : '❌ OCORRÊNCIA REGISTRADA'}
+• Status: ${isDelivered ? '✅ ENTREGUE COM SUCESSO' : '❌ OCORRÊNCIA REGISTRADA'}${
+    coords ? `
+• Coordenadas: ${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : ''
+  }${authenticityHash ? `
+• Hash de autenticidade: ${authenticityHash}` : ''}
 ---------------------------------------
-Comprovante digital autenticado pelo motorista.`;
+Comprovante digital autenticado pelo Trajetto.`;
 
-  const handleCopyText = () => {
-    navigator.clipboard.writeText(proofText);
+  const handleCopyText = async () => {
+    const ok = await copyToClipboard(proofText);
+    if (!ok) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
@@ -179,21 +214,33 @@ Comprovante digital autenticado pelo motorista.`;
               </span>
             </div>
 
-            {/* Visual Photo Card with Watermark */}
-            <div className="relative rounded-lg bg-surface-container overflow-hidden border border-outline-variant/30 h-28 flex items-center justify-center text-center p-3">
-              <div className="flex flex-col items-center gap-1 text-on-surface-variant">
-                <span className="material-symbols-outlined text-[32px] text-secondary/80">inventory_2</span>
-                <span className="text-[12px] font-semibold text-on-surface">
-                  {stop.proofPhoto || 'Comprovante fotográfico registrado'}
-                </span>
-                <span className="text-[10px] text-outline font-mono">
-                  GPS: -23.5505, -46.6333 • Hash: POD-{stop.id.slice(-6).toUpperCase()}
-                </span>
-              </div>
+            {/* Foto real capturada na entrega, com carimbo de GPS e horário */}
+            <div className="relative rounded-lg bg-surface-container overflow-hidden border border-outline-variant/30 min-h-28 flex items-center justify-center text-center">
+              {photoSrc ? (
+                <img
+                  src={photoSrc}
+                  alt={`Comprovante fotográfico da entrega ${stop.orderNumber}`}
+                  className="w-full max-h-56 object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-1 text-on-surface-variant p-3">
+                  <span className="material-symbols-outlined text-[32px] text-secondary/80">
+                    no_photography
+                  </span>
+                  <span className="text-[12px] font-semibold text-on-surface">
+                    Entrega baixada sem foto anexada
+                  </span>
+                </div>
+              )}
               <div className="absolute bottom-1 right-2 px-2 py-0.5 rounded bg-black/70 text-[9px] font-mono text-white/90">
                 {deliveryDate} {deliveryTime}
               </div>
             </div>
+
+            <p className="text-[10px] text-outline font-mono break-all">
+              GPS: {coords ? `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}` : 'não registrado'}
+              {authenticityHash ? ` • Hash: ${authenticityHash}` : ''}
+            </p>
           </div>
 
           {/* Digital Signature Card */}
@@ -204,14 +251,22 @@ Comprovante digital autenticado pelo motorista.`;
                 Assinatura Digital Coletada
               </span>
               <span className="text-on-surface-variant font-mono text-[10px]">
-                IP Coletado • Tela Touch
+                Capturada na tela do celular
               </span>
             </div>
 
-            <div className="h-14 rounded-lg bg-surface-container border border-dashed border-outline-variant/40 flex items-center justify-center">
-              <svg className="w-48 h-10 text-secondary stroke-current fill-none stroke-2 opacity-90" viewBox="0 0 200 40">
-                <path d="M 10 25 Q 30 5, 60 20 T 110 15 T 150 28 T 190 12" />
-              </svg>
+            <div className="min-h-14 rounded-lg bg-surface-container border border-dashed border-outline-variant/40 flex items-center justify-center overflow-hidden">
+              {signatureSrc ? (
+                <img
+                  src={signatureSrc}
+                  alt={`Assinatura de ${stop.receiverName || stop.clientName}`}
+                  className="max-h-24 w-auto"
+                />
+              ) : (
+                <span className="text-[11px] text-outline py-4">
+                  Recebimento confirmado sem assinatura em tela
+                </span>
+              )}
             </div>
           </div>
         </div>

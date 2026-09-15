@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { fetchClosing, type ClosingStatement } from '../api/driverApi';
+import { copyToClipboard } from '../utils/media';
 import { DriverExpense, DriverIncome, DriverCustomRoute, ActiveTab } from '../types';
-import { DriverEfficiencyUtilizationWidget } from '../components/DriverEfficiencyUtilizationWidget';
+import { LazyEfficiencyWidget as DriverEfficiencyUtilizationWidget } from '../components/LazyEfficiencyWidget';
 
 interface DriverFinanceScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -26,6 +28,10 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [showAddIncomeModal, setShowAddIncomeModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // O espelho de fechamento é gerado pelo servidor: é o mesmo número que a
+  // transportadora vai conferir, com a chave PIX vinda do perfil salvo.
+  const [closing, setClosing] = useState<ClosingStatement | null>(null);
 
   // New expense form state
   const [expenseCategory, setExpenseCategory] = useState<'combustivel' | 'pedagio' | 'alimentacao' | 'manutencao' | 'outros'>('combustivel');
@@ -166,9 +172,25 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
     showToast('Despesa removida.');
   };
 
+  useEffect(() => {
+    if (activeTab !== 'fechamento' || !currentRoute) return;
+    let cancelled = false;
+    fetchClosing(currentRoute.id)
+      .then(({ closing: result }) => {
+        if (!cancelled) setClosing(result);
+      })
+      .catch(() => {
+        // Offline: cai no resumo local montado abaixo.
+        if (!cancelled) setClosing(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, currentRoute]);
+
   // Copy closing report
-  const handleCopyReport = () => {
-    const reportText = `📋 *FECHAMENTO DE ROTA DO MOTORISTA - ROTASMART*
+  const handleCopyReport = async () => {
+    const reportText = `📋 *FECHAMENTO DE ROTA DO MOTORISTA - TRAJETTO*
 📅 Data: ${new Date().toLocaleDateString('pt-BR')}
 🚚 Rota: ${currentRoute?.name || 'Jornada do Dia'}
 📍 KM Rodado: ${totalKm} km
@@ -185,8 +207,12 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
 
 🔑 Minha Chave PIX: ${driverIncomes[0]?.payerName ? 'Favor transferir conforme dados contratuais' : 'Cadastrada no app'}`;
 
-    navigator.clipboard?.writeText(reportText);
-    showToast('Relatório de fechamento copiado para a área de transferência!');
+    const ok = await copyToClipboard(closing?.text ?? reportText);
+    showToast(
+      ok
+        ? 'Espelho de fechamento copiado — cole no WhatsApp do operador.'
+        : 'Não foi possível copiar. Selecione o texto manualmente.'
+    );
   };
 
   return (
@@ -309,11 +335,12 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs */}
-      <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-2">
+      {/* Navigation Sub-Tabs — rolagem horizontal própria para não empurrar a
+          página inteira para o lado em telas de 390px. */}
+      <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-2 overflow-x-auto no-scrollbar -mx-3 px-3">
         <button
           onClick={() => setActiveTab('resumo')}
-          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors ${
+          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'resumo'
               ? 'bg-secondary text-on-secondary shadow-sm'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
@@ -325,7 +352,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
 
         <button
           onClick={() => setActiveTab('despesas')}
-          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors ${
+          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'despesas'
               ? 'bg-error text-on-error shadow-sm'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
@@ -337,7 +364,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
 
         <button
           onClick={() => setActiveTab('recebimentos')}
-          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors ${
+          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'recebimentos'
               ? 'bg-primary text-on-primary shadow-sm'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
@@ -349,7 +376,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
 
         <button
           onClick={() => setActiveTab('fechamento')}
-          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors ${
+          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'fechamento'
               ? 'bg-surface-container-highest text-on-surface shadow-sm'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
@@ -361,7 +388,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
 
         <button
           onClick={() => setActiveTab('eficiencia')}
-          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors ${
+          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'eficiencia'
               ? 'bg-secondary text-on-secondary shadow-sm'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
@@ -722,9 +749,27 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
             </button>
           </div>
 
+          {closing ? (
+            <>
+              <pre className="p-4 rounded-2xl bg-surface-container font-mono text-body-sm border border-outline-variant/20 leading-relaxed text-on-surface whitespace-pre-wrap break-words">
+                {closing.text}
+              </pre>
+              <div className="p-4 rounded-2xl bg-secondary/10 border border-secondary/30 flex flex-col gap-1">
+                <span className="font-label-md text-label-md text-secondary uppercase">
+                  Chave PIX para recebimento
+                </span>
+                <span className="font-mono font-bold text-on-surface break-all">
+                  {closing.pix.key}
+                </span>
+                <span className="text-body-sm text-on-surface-variant">
+                  {closing.pix.holder} · tipo {closing.pix.type}
+                </span>
+              </div>
+            </>
+          ) : (
           <div className="p-4 rounded-2xl bg-surface-container font-mono text-body-sm flex flex-col gap-2 border border-outline-variant/20 leading-relaxed text-on-surface">
             <div className="flex items-center justify-between pb-2 border-b border-outline-variant/20">
-              <span className="font-bold text-secondary">ROTASMART • EXTRATO DE FECHAMENTO</span>
+              <span className="font-bold text-secondary">TRAJETTO • EXTRATO DE FECHAMENTO</span>
               <span>{new Date().toLocaleDateString('pt-BR')}</span>
             </div>
             <div><strong>Rota:</strong> {currentRoute?.name || 'Rota do Dia'}</div>
@@ -740,9 +785,11 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
             <div className="my-1 border-t border-outline-variant/15"></div>
             <div><strong>Saldo Pendente da Transportadora:</strong> R$ {pendingIncome.toFixed(2)}</div>
             <div className="text-[12px] text-outline mt-1">
-              Chave PIX do Condutor: marcos.oliveira@email.com (Chave vinculada ao cadastro)
+              Espelho local — a versão oficial com a chave PIX é gerada quando o app
+              reconectar ao servidor.
             </div>
           </div>
+          )}
         </div>
       )}
 

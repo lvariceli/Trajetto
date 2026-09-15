@@ -1,6 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { DriverCustomRoute, DriverDeliveryStop, ActiveTab } from '../types';
 import { DriverDeliveryProofModal } from '../components/DriverDeliveryProofModal';
+import { SignaturePad, type SignaturePadHandle } from '../components/SignaturePad';
+import { useDriverData } from '../state/DriverDataProvider';
+import { fileToCompressedDataUrl, getCurrentCoords } from '../utils/media';
 
 interface DriverExecutionScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -23,17 +26,48 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
   const [showIssueModal, setShowIssueModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // A baixa de entrega é uma ação de negócio: vai direto à API, que emite o
+  // comprovante assinado. Offline, o provider guarda na fila com foto e rubrica.
+  const { deliverStop, failStop, finishRoute, startRoute } = useDriverData();
+
   // Delivery confirmation fields
   const [receiverName, setReceiverName] = useState('');
   const [receiverDoc, setReceiverDoc] = useState('');
-  const [hasPhoto, setHasPhoto] = useState(false);
+  const [receiverRelation, setReceiverRelation] = useState('Próprio Destinatário');
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [hasSignature, setHasSignature] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   // Issue modal fields
-  const [issueReason, setIssueReason] = useState('Cliente ausente');
+  const [issueReason, setIssueReason] = useState('Destinatário Ausente');
   const [issueNotes, setIssueNotes] = useState('');
+  const [issueContacted, setIssueContacted] = useState(false);
+  const [issueReschedule, setIssueReschedule] = useState('');
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const signatureRef = useRef<SignaturePadHandle>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  const resetDeliveryForm = () => {
+    setReceiverName('');
+    setReceiverDoc('');
+    setReceiverRelation('Próprio Destinatário');
+    setPhotoDataUrl(null);
+    setHasSignature(false);
+    signatureRef.current?.clear();
+  };
+
+  const handlePickPhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      setPhotoDataUrl(await fileToCompressedDataUrl(file));
+    } catch {
+      showToast('Não foi possível ler a foto. Tente novamente.');
+    } finally {
+      // Permite escolher o mesmo arquivo duas vezes seguidas.
+      event.target.value = '';
+    }
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -80,154 +114,85 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
   // Open delivery confirmation modal
   const openConfirmDelivery = (stop: DriverDeliveryStop) => {
     setSelectedStopForAction(stop);
+    resetDeliveryForm();
     setReceiverName(stop.clientName);
-    setReceiverDoc('');
-    setHasPhoto(false);
-    setHasSignature(false);
     setShowConfirmModal(true);
   };
 
   // Open issue modal
   const openIssueModal = (stop: DriverDeliveryStop) => {
     setSelectedStopForAction(stop);
-    setIssueReason('Cliente ausente / Ninguém atende');
+    setIssueReason('Destinatário Ausente');
+    setIssueContacted(false);
+    setIssueReschedule('');
     setIssueNotes('');
     setShowIssueModal(true);
   };
 
   // Complete delivery
-  const handleFinishDelivery = () => {
-    if (!selectedStopForAction || !currentRoute) return;
-
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    const updatedStops: DriverDeliveryStop[] = currentRoute.stops.map((s) => {
-      if (s.id === selectedStopForAction.id) {
-        return {
-          ...s,
-          status: 'entregue',
-          completedAt: timeStr,
-          completedDate: currentRoute.date === 'Hoje' ? new Date().toLocaleDateString('pt-BR') : currentRoute.date,
-          receiverName: receiverName || s.clientName,
-          receiverDoc: receiverDoc || 'Confirmado',
-          receiverRelation: 'Próprio Destinatário',
-          proofPhoto: hasPhoto ? 'Comprovante fotográfico anexado' : undefined,
-          signatureData: hasSignature ? 'Assinatura digital capturada' : undefined,
-        };
-      }
-      return s;
-    });
-
-    // Mark next stop as 'em_transito'
-    const nextPendingIndex = updatedStops.findIndex((s) => s.status === 'pendente');
-    if (nextPendingIndex !== -1) {
-      updatedStops[nextPendingIndex] = {
-        ...updatedStops[nextPendingIndex],
-        status: 'em_transito',
-      };
+  const handleFinishDelivery = async () => {
+    if (!selectedStopForAction || !currentRoute || saving) return;
+    if (!receiverName.trim()) {
+      showToast('Informe quem recebeu a encomenda.');
+      return;
     }
 
-    const updatedRoutes = driverRoutes.map((r) => {
-      if (r.id === currentRoute.id) {
-        return { ...r, stops: updatedStops };
-      }
-      return r;
-    });
+    setSaving(true);
+    const stop = selectedStopForAction;
+    try {
+      // O carimbo de GPS entra no hash de autenticidade do comprovante.
+      const coords = await getCurrentCoords();
+      await deliverStop(currentRoute.id, stop.id, {
+        receiverName: receiverName.trim(),
+        receiverDoc: receiverDoc.trim() || undefined,
+        receiverRelation,
+        proofPhoto: photoDataUrl ?? undefined,
+        signatureData: signatureRef.current?.toDataUrl() ?? undefined,
+        lat: coords?.lat,
+        lng: coords?.lng,
+      });
 
-    onUpdateDriverRoutes(updatedRoutes);
-    setShowConfirmModal(false);
-    showToast(`Entrega para ${selectedStopForAction.clientName} concluída com sucesso! (+R$ ${selectedStopForAction.expectedEarnings.toFixed(2)})`);
+      setShowConfirmModal(false);
+      resetDeliveryForm();
+      showToast(
+        `Entrega para ${stop.clientName} concluída! (+R$ ${stop.expectedEarnings.toFixed(2)})`
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Finalize and archive route in historical store
-  const handleFinalizeAndArchiveRoute = () => {
-    if (!currentRoute) return;
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    const dateFormatted = new Date().toLocaleDateString('pt-BR');
-    const isoDate = new Date().toISOString().split('T')[0];
-
-    const updatedRoutes = driverRoutes.map((r) => {
-      if (r.id === currentRoute.id) {
-        return {
-          ...r,
-          status: 'finalizada' as const,
-          completedAtTime: timeStr,
-          date: r.date === 'Hoje' ? dateFormatted : r.date,
-          dateIso: r.dateIso || isoDate,
-          totalDeliveredStops: r.stops.filter((s) => s.status === 'entregue').length,
-        };
-      }
-      return r;
-    });
-
-    onUpdateDriverRoutes(updatedRoutes);
-    showToast('Rota finalizada e arquivada com sucesso! Todos os comprovantes foram salvos.');
-    onNavigate('driver-rotas');
+  const handleFinalizeAndArchiveRoute = async () => {
+    if (!currentRoute || saving) return;
+    setSaving(true);
+    try {
+      // O servidor fecha a rota, congela o resultado e lança o recebimento.
+      await finishRoute(currentRoute.id);
+      showToast('Rota finalizada e arquivada. Recebimento lançado no financeiro.');
+      onNavigate('driver-rotas');
+    } finally {
+      setSaving(false);
+    }
   };
 
   // Register delivery failure
-  const handleFinishIssue = () => {
-    if (!selectedStopForAction || !currentRoute) return;
-
-    const updatedStops: DriverDeliveryStop[] = currentRoute.stops.map((s) => {
-      if (s.id === selectedStopForAction.id) {
-        return {
-          ...s,
-          status: 'insucesso',
-          failureReason: `${issueReason} ${issueNotes ? `(${issueNotes})` : ''}`,
-        };
-      }
-      return s;
-    });
-
-    // Mark next stop as 'em_transito'
-    const nextPendingIndex = updatedStops.findIndex((s) => s.status === 'pendente');
-    if (nextPendingIndex !== -1) {
-      updatedStops[nextPendingIndex] = {
-        ...updatedStops[nextPendingIndex],
-        status: 'em_transito',
-      };
+  const handleFinishIssue = async () => {
+    if (!selectedStopForAction || !currentRoute || saving) return;
+    setSaving(true);
+    const stop = selectedStopForAction;
+    try {
+      await failStop(currentRoute.id, stop.id, {
+        failureReason: issueReason,
+        failureNotes: issueNotes.trim() || undefined,
+        rescheduledFor: issueReschedule || undefined,
+        contacted: issueContacted,
+      });
+      setShowIssueModal(false);
+      showToast(`Ocorrência registrada para a parada #${stop.seq}.`);
+    } finally {
+      setSaving(false);
     }
-
-    const updatedRoutes = driverRoutes.map((r) => {
-      if (r.id === currentRoute.id) {
-        return { ...r, stops: updatedStops };
-      }
-      return r;
-    });
-
-    onUpdateDriverRoutes(updatedRoutes);
-    setShowIssueModal(false);
-    showToast(`Ocorrência registrada para parada #${selectedStopForAction.seq}.`);
-  };
-
-  // Quick signature drawer
-  const drawMockSignature = () => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.strokeStyle = '#22c55e';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(25, 45);
-        ctx.bezierCurveTo(60, 15, 90, 65, 140, 30);
-        ctx.bezierCurveTo(180, 70, 220, 25, 260, 50);
-        ctx.stroke();
-      }
-    }
-    setHasSignature(true);
-  };
-
-  const clearSignature = () => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    setHasSignature(false);
   };
 
   return (
@@ -273,15 +238,37 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
         </div>
       </div>
 
+      {/* Rota ainda não iniciada: o servidor só conta o tempo de jornada depois
+          da partida, então a saída é um passo explícito. */}
+      {currentRoute?.status === 'planejando' && (
+        <div className="p-4 rounded-2xl bg-primary-container/20 border border-primary/30 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex-1">
+            <p className="font-headline-md text-headline-md text-on-surface">Rota pronta para sair</p>
+            <p className="text-body-sm text-on-surface-variant">
+              Confirme a saída do galpão para começar a contar a jornada e liberar as baixas.
+            </p>
+          </div>
+          <button
+            onClick={() => void startRoute(currentRoute.id)}
+            disabled={saving}
+            className="min-h-[48px] px-5 rounded-xl bg-primary-container text-on-primary-container font-bold text-body-sm flex items-center justify-center gap-1.5 active:scale-95 transition disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-[20px]">play_arrow</span>
+            Iniciar rota
+          </button>
+        </div>
+      )}
+
       {/* 1. CURRENT ACTIVE STOP CARD (DRIVER FOCUS CARD - NEXT DELIVERY FIRST) */}
       {currentStop ? (
         <div className="p-5 rounded-3xl bg-gradient-to-br from-primary-container/30 via-surface-container-high to-surface-container-high border-2 border-primary/40 shadow-xl flex flex-col gap-4 relative overflow-hidden">
-          <div className="absolute top-0 right-0 px-4 py-1.5 bg-primary text-on-primary font-bold text-[12px] rounded-bl-2xl uppercase tracking-wider flex items-center gap-1">
+          {/* Selo em fluxo (não sobreposto): em 390px ele cobria o nome do cliente */}
+          <div className="self-end -mt-5 -mr-5 px-4 py-1.5 bg-primary text-on-primary font-bold text-[12px] rounded-bl-2xl uppercase tracking-wider flex items-center gap-1">
             <span className="material-symbols-outlined text-[16px] animate-spin">autorenew</span>
             Próxima Parada (#{currentStop.seq})
           </div>
 
-          <div className="flex items-start gap-3 mt-1">
+          <div className="flex items-start gap-3">
             <div className="w-12 h-12 rounded-2xl bg-primary text-on-primary flex items-center justify-center font-bold text-xl shadow-lg shrink-0">
               #{currentStop.seq}
             </div>
@@ -680,59 +667,84 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
                 />
               </div>
 
-              {/* Photo capture simulation */}
+              <div>
+                <label className="text-label-sm font-semibold text-on-surface block mb-1">
+                  Relação com o Destinatário
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {['Próprio Destinatário', 'Portaria', 'Vizinho', 'Familiar'].map((relation) => (
+                    <button
+                      key={relation}
+                      type="button"
+                      onClick={() => setReceiverRelation(relation)}
+                      className={`min-h-[44px] px-3 rounded-xl border text-body-sm font-semibold transition ${
+                        receiverRelation === relation
+                          ? 'bg-secondary/15 border-secondary text-secondary'
+                          : 'bg-surface-container border-outline-variant/30 text-on-surface-variant'
+                      }`}
+                    >
+                      {relation}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Foto do comprovante: abre a câmera traseira direto no celular */}
               <div>
                 <label className="text-label-sm font-semibold text-on-surface block mb-1">
                   Foto do Pacote / Comprovante
                 </label>
-                <div
-                  onClick={() => setHasPhoto(!hasPhoto)}
-                  className={`p-3.5 rounded-2xl border-2 border-dashed cursor-pointer flex items-center justify-center gap-2 transition-all ${
-                    hasPhoto
-                      ? 'bg-secondary/15 border-secondary text-secondary font-bold'
-                      : 'bg-surface-container border-outline-variant/30 text-on-surface-variant hover:border-outline'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[22px]">
-                    {hasPhoto ? 'check_circle' : 'photo_camera'}
-                  </span>
-                  <span>{hasPhoto ? 'Foto Capturada (1 arquivo)' : 'Tirar Foto do Pacote na Porta'}</span>
-                </div>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={handlePickPhoto}
+                  className="hidden"
+                />
+                {photoDataUrl ? (
+                  <div className="relative rounded-2xl overflow-hidden border border-secondary/40">
+                    <img
+                      src={photoDataUrl}
+                      alt="Comprovante fotográfico da entrega"
+                      className="w-full max-h-48 object-cover"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 bg-black/60 px-3 py-1.5 flex items-center justify-between">
+                      <span className="text-[11px] text-white font-semibold">
+                        Carimbo de GPS e horário aplicados no envio
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoDataUrl(null)}
+                        className="min-h-[36px] px-2 text-error font-label-sm text-label-sm"
+                      >
+                        Refazer
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => photoInputRef.current?.click()}
+                    className="w-full min-h-[56px] p-3.5 rounded-2xl border-2 border-dashed border-outline-variant/30 bg-surface-container text-on-surface-variant flex items-center justify-center gap-2 active:scale-95 transition"
+                  >
+                    <span className="material-symbols-outlined text-[22px]">photo_camera</span>
+                    <span>Tirar foto do pacote na porta</span>
+                  </button>
+                )}
               </div>
 
-              {/* Signature Canvas */}
+              {/* Assinatura digital capturada no toque */}
               <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-label-sm font-semibold text-on-surface">
-                    Assinatura do Recebedor na Tela
-                  </label>
-                  {hasSignature && (
-                    <button
-                      type="button"
-                      onClick={clearSignature}
-                      className="text-label-sm text-error hover:underline"
-                    >
-                      Limpar
-                    </button>
-                  )}
-                </div>
-                <div className="relative border border-outline-variant/30 rounded-2xl bg-surface-container overflow-hidden">
-                  <canvas
-                    ref={canvasRef}
-                    width={320}
-                    height={90}
-                    className="w-full h-24 bg-surface-container block touch-none"
-                  />
-                  {!hasSignature && (
-                    <div
-                      onClick={drawMockSignature}
-                      className="absolute inset-0 flex flex-col items-center justify-center text-outline text-body-sm cursor-pointer hover:bg-surface-container-highest/50"
-                    >
-                      <span className="material-symbols-outlined text-[20px]">draw</span>
-                      <span className="text-[11px]">Toque para assinar ou simular rubrica</span>
-                    </div>
-                  )}
-                </div>
+                <label className="text-label-sm font-semibold text-on-surface block mb-1">
+                  Assinatura do Recebedor na Tela
+                </label>
+                <SignaturePad ref={signatureRef} height={120} onChange={setHasSignature} />
+                {!hasSignature && (
+                  <p className="text-[11px] text-on-surface-variant mt-1">
+                    Opcional — a entrega pode ser baixada só com foto e documento.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -747,10 +759,15 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
               <button
                 type="button"
                 onClick={handleFinishDelivery}
-                className="px-5 py-2.5 rounded-xl bg-secondary text-on-secondary font-bold text-body-sm shadow-md hover:brightness-105 flex items-center gap-1.5"
+                disabled={saving}
+                className="min-h-[48px] px-5 rounded-xl bg-secondary text-on-secondary font-bold text-body-sm shadow-md hover:brightness-105 disabled:opacity-60 flex items-center gap-1.5"
               >
-                <span className="material-symbols-outlined text-[18px]">verified</span>
-                <span>Confirmar Entrega</span>
+                <span
+                  className={`material-symbols-outlined text-[18px] ${saving ? 'animate-spin' : ''}`}
+                >
+                  {saving ? 'progress_activity' : 'verified'}
+                </span>
+                <span>{saving ? 'Registrando…' : 'Confirmar Entrega'}</span>
               </button>
             </div>
           </div>
@@ -787,12 +804,38 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
                   onChange={(e) => setIssueReason(e.target.value)}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-error"
                 >
-                  <option value="Cliente ausente / Ninguém atende">Cliente ausente / Ninguém atende</option>
-                  <option value="Endereço não localizado / Número não existe">Endereço não localizado / Número não existe</option>
-                  <option value="Mercadoria recusada / Pedido incorreto">Mercadoria recusada / Pedido incorreto</option>
-                  <option value="Área de risco / Sem acesso seguro">Área de risco / Sem acesso seguro</option>
-                  <option value="Horário de recebimento encerrado">Horário de recebimento encerrado</option>
+                  <option value="Destinatário Ausente">Destinatário ausente / ninguém atende</option>
+                  <option value="Endereço Incorreto">Endereço incorreto / não localizado</option>
+                  <option value="Recusa de Mercadoria">Recusa de mercadoria / pedido errado</option>
+                  <option value="Local de Risco">Área de risco / sem acesso seguro</option>
+                  <option value="Estabelecimento Fechado">Estabelecimento fechado</option>
+                  <option value="Avaria no Produto">Avaria no produto</option>
+                  <option value="Outro">Outro motivo</option>
                 </select>
+              </div>
+
+              <label className="flex items-center gap-3 p-3 rounded-xl bg-surface-container border border-outline-variant/30 min-h-[52px]">
+                <input
+                  type="checkbox"
+                  checked={issueContacted}
+                  onChange={(e) => setIssueContacted(e.target.checked)}
+                  className="w-5 h-5 accent-[#ffb95f]"
+                />
+                <span className="text-body-sm text-on-surface">
+                  Registrei tentativa de contato com o destinatário
+                </span>
+              </label>
+
+              <div>
+                <label className="text-label-sm font-semibold text-on-surface block mb-1">
+                  Reagendar tentativa para
+                </label>
+                <input
+                  type="date"
+                  value={issueReschedule}
+                  onChange={(e) => setIssueReschedule(e.target.value)}
+                  className="w-full min-h-[48px] px-3.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-error"
+                />
               </div>
 
               <div>
@@ -820,9 +863,10 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
               <button
                 type="button"
                 onClick={handleFinishIssue}
-                className="px-5 py-2.5 rounded-xl bg-error text-on-error font-bold text-body-sm shadow-md hover:brightness-105"
+                disabled={saving}
+                className="min-h-[48px] px-5 rounded-xl bg-error text-on-error font-bold text-body-sm shadow-md hover:brightness-105 disabled:opacity-60"
               >
-                Registrar Insucesso
+                {saving ? 'Registrando…' : 'Registrar Insucesso'}
               </button>
             </div>
           </div>

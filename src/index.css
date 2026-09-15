@@ -144,3 +144,12 @@
 ::-webkit-scrollbar {
   display: none;
 }
+
+/* Faixas de abas roláveis sem barra visível (padrão de app nativo). */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

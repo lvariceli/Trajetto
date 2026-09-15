@@ -1,13 +1,16 @@
 {
-  "name": "react-example",
+  "name": "trajetto-driver",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite --port=3000 --host=0.0.0.0",
+    "dev:api": "tsx watch server/index.ts",
     "build": "vite build",
+    "start": "tsx server/index.ts",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist server/data/storage",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

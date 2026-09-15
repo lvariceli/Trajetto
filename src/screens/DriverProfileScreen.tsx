@@ -4,21 +4,26 @@ import { INITIAL_DRIVER_PROFILE } from '../constants/assets';
 
 interface DriverProfileScreenProps {
   onNavigate: (tab: ActiveTab) => void;
-  onSwitchMode: (mode: AppMode) => void;
+  onSwitchMode?: (mode: AppMode) => void;
+  /** Perfil persistido na API; ausente apenas em uso isolado da tela. */
+  profile?: DriverProfileConfig;
+  onSaveProfile?: (patch: Partial<DriverProfileConfig>) => Promise<void> | void;
 }
 
 export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
   onNavigate,
   onSwitchMode,
+  profile: profileProp,
+  onSaveProfile,
 }) => {
-  const [profile, setProfile] = useState<DriverProfileConfig>(() => {
-    try {
-      const saved = localStorage.getItem('rotasmart_driver_profile');
-      return saved ? { ...INITIAL_DRIVER_PROFILE, ...JSON.parse(saved) } : INITIAL_DRIVER_PROFILE;
-    } catch {
-      return INITIAL_DRIVER_PROFILE;
-    }
-  });
+  const [profile, setProfile] = useState<DriverProfileConfig>(
+    () => profileProp ?? INITIAL_DRIVER_PROFILE
+  );
+
+  // O provider pode terminar de hidratar depois da primeira renderização.
+  useEffect(() => {
+    if (profileProp) setProfile(profileProp);
+  }, [profileProp]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -27,13 +32,9 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    try {
-      localStorage.setItem('rotasmart_driver_profile', JSON.stringify(profile));
-    } catch {
-      // ignore
-    }
+    await onSaveProfile?.(profile);
     showToast('Perfil, taxa fixa por entrega e parâmetros de custos atualizados com sucesso!');
   };
 
@@ -62,7 +63,7 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
         </div>
 
         <button
-          onClick={() => onSwitchMode('empresa')}
+          onClick={() => onSwitchMode?.('empresa')}
           className="px-3.5 py-2 rounded-xl bg-primary-container text-on-primary-container font-label-md font-bold text-body-sm flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all"
           title="Alternar para a Visão da Empresa / Transportadora"
         >
@@ -101,7 +102,8 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
                 </span>
                 <input
                   type="number"
-                  step="0.5"
+                  step="0.01"
+                  inputMode="decimal"
                   min="0"
                   required
                   value={profile.defaultFeePerDelivery}
@@ -125,7 +127,8 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
                 </span>
                 <input
                   type="number"
-                  step="5"
+                  step="0.01"
+                  inputMode="decimal"
                   min="0"
                   value={profile.defaultDailyBase}
                   onChange={(e) => setProfile({ ...profile, defaultDailyBase: Number(e.target.value) })}
@@ -148,7 +151,8 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
                 </span>
                 <input
                   type="number"
-                  step="0.05"
+                  step="0.01"
+                  inputMode="decimal"
                   min="0"
                   value={profile.defaultFuelPrice}
                   onChange={(e) => setProfile({ ...profile, defaultFuelPrice: Number(e.target.value) })}
@@ -171,7 +175,8 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
                 </span>
                 <input
                   type="number"
-                  step="1"
+                  step="0.01"
+                  inputMode="decimal"
                   min="0"
                   value={profile.defaultEstimatedTolls}
                   onChange={(e) => setProfile({ ...profile, defaultEstimatedTolls: Number(e.target.value) })}
@@ -305,7 +310,8 @@ export const DriverProfileScreen: React.FC<DriverProfileScreenProps> = ({
               <label className="text-label-sm font-semibold text-on-surface block mb-1">Consumo Médio (km/litro)</label>
               <input
                 type="number"
-                step="0.5"
+                step="0.01"
+                inputMode="decimal"
                 required
                 value={profile.avgConsumption}
                 onChange={(e) => setProfile({ ...profile, avgConsumption: Number(e.target.value) })}

@@ -1,4 +1,4 @@
-import { Vehicle, RouteSummary, ColumnMapping, QuickFixItem, UnassignedDelivery, Driver, OperationalCostConfig, DriverCustomRoute, DriverExpense, DriverIncome, DriverProfileConfig, DriverPartnerCarrier } from '../types';
+import { Vehicle, RouteSummary, ColumnMapping, QuickFixItem, UnassignedDelivery, Driver, OperationalCostConfig, DriverCustomRoute, DriverExpense, DriverIncome, DriverProfileConfig, DriverPartnerCarrier, DriverVehicleMaintenance } from '../types';
 
 export const ASSETS = {
   // Direct image links as provided in the HTML templates:
@@ -1080,8 +1080,12 @@ export const INITIAL_DRIVER_PROFILE: DriverProfileConfig = {
   phone: '(11) 98765-4321',
   cnh: '04918274910',
   cnhCategory: 'B',
+  vehicleType: 'van',
   vehicleModel: 'Renault Master Furgão L2H2',
   plate: 'BRA-9X22',
+  vehicleYear: 2021,
+  vehicleValueBrl: 178000,
+  odometerKm: 148320,
   fuelType: 'diesel',
   avgConsumption: 9.5,
   pixType: 'cpf',
@@ -1149,3 +1153,61 @@ export const INITIAL_DRIVER_CARRIERS: DriverPartnerCarrier[] = [
   },
 ];
 
+
+/** Plano de manutenção preventiva inicial do veículo do motorista. */
+export const INITIAL_DRIVER_MAINTENANCES: DriverVehicleMaintenance[] = [
+  {
+    id: 'mnt-001',
+    date: '2026-07-18',
+    type: 'troca_oleo',
+    description: 'Troca de óleo 15W40 + filtro de óleo e filtro de combustível',
+    amount: 690.0,
+    odometerKm: 141200,
+    intervalKm: 10000,
+    nextDueKm: 151200,
+    workshop: 'Diesel Master - Santo Amaro',
+  },
+  {
+    id: 'mnt-002',
+    date: '2026-05-04',
+    type: 'pneus',
+    description: 'Jogo de 4 pneus 225/65 R16C traseiros e dianteiros',
+    amount: 4280.0,
+    odometerKm: 132850,
+    intervalKm: 60000,
+    nextDueKm: 192850,
+    workshop: 'Pneubras Interlagos',
+    notes: 'Rodízio programado a cada 10.000 km.',
+  },
+  {
+    id: 'mnt-003',
+    date: '2026-08-22',
+    type: 'freios',
+    description: 'Pastilhas dianteiras + retífica de discos',
+    amount: 1150.0,
+    odometerKm: 145900,
+    intervalKm: 40000,
+    nextDueKm: 185900,
+    workshop: 'Diesel Master - Santo Amaro',
+  },
+  {
+    id: 'mnt-004',
+    date: '2026-01-12',
+    type: 'ipva_licenciamento',
+    description: 'IPVA 2026 + licenciamento e seguro obrigatório',
+    amount: 3420.0,
+    odometerKm: 121400,
+    nextDueDate: '2027-01-12',
+  },
+  {
+    id: 'mnt-005',
+    date: '2026-03-09',
+    type: 'revisao',
+    description: 'Revisão de 130.000 km: correias, suspensão e alinhamento',
+    amount: 1890.0,
+    odometerKm: 130100,
+    intervalKm: 20000,
+    nextDueKm: 150100,
+    workshop: 'Renault Grand SP',
+  },
+];

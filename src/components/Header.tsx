@@ -9,6 +9,11 @@ interface HeaderProps {
   onNavigateTab: (tab: ActiveTab) => void;
   appMode?: AppMode;
   onSwitchMode?: (mode: AppMode) => void;
+  /** Slot de ações à direita — usado pelo indicador de sincronização. */
+  rightSlot?: React.ReactNode;
+  /** Identidade do motorista, vinda do perfil salvo na API. */
+  driverName?: string;
+  driverVehicle?: string;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -17,6 +22,9 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigateTab,
   appMode = 'empresa',
   onSwitchMode,
+  rightSlot,
+  driverName,
+  driverVehicle,
 }) => {
   const [showHubDropdown, setShowHubDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -55,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
             title="Ir para a tela inicial"
           >
             <img
-              alt="RotaSmart Logo"
+              alt="Logotipo Trajetto"
               className="h-8 w-auto object-contain shrink-0"
               src={ASSETS.logo}
               onError={(e) => {
@@ -72,9 +80,9 @@ export const Header: React.FC<HeaderProps> = ({
                   appMode === 'motorista' ? 'text-secondary' : 'text-primary-fixed'
                 }`}
               >
-                RotaSmart
+                Trajetto
               </span>
-              <span className={`font-label-sm text-label-sm px-1.5 py-0.5 rounded-full flex items-center gap-1 shrink-0 ${
+              <span className={`font-label-sm text-label-sm px-1.5 py-0.5 rounded-full hidden sm:flex items-center gap-1 shrink-0 ${
                 appMode === 'motorista'
                   ? 'bg-secondary/20 text-secondary font-bold'
                   : 'bg-primary/20 text-primary font-bold'
@@ -132,7 +140,7 @@ export const Header: React.FC<HeaderProps> = ({
               >
                 <span className="material-symbols-outlined text-secondary text-[14px] shrink-0">local_shipping</span>
                 <span className="font-label-sm text-label-sm text-on-surface-variant truncate">
-                  Carlos Silva • Van Master (BRA-9X22)
+                  {[driverName, driverVehicle].filter(Boolean).join(' • ') || 'Meu perfil e veículo'}
                 </span>
               </div>
             )}
@@ -141,7 +149,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Central/Right: App Mode Switcher (Empresa vs Motorista) */}
         {onSwitchMode && (
-          <div className="flex items-center p-0.5 rounded-xl bg-surface-container border border-outline-variant/25 shadow-inner shrink-0">
+          <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-surface-container border border-outline-variant/25 shadow-inner shrink-0">
             <button
               onClick={() => onSwitchMode('empresa')}
               className={`flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg text-label-sm font-bold transition-all ${
@@ -174,7 +182,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Direct Link / Share App Motorista button */}
           <button
             onClick={() => setShowShareModal(true)}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface transition-colors active:scale-95"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hidden sm:flex items-center justify-center bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface transition-colors active:scale-95"
             title="Acesso Direto ao App do Motorista (Link PWA)"
           >
             <span className="material-symbols-outlined text-[19px] sm:text-[20px]">share</span>
@@ -228,6 +236,8 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </div>
 
+          {rightSlot}
+
           {/* User profile button */}
           <div className="relative">
             <button
@@ -252,7 +262,7 @@ export const Header: React.FC<HeaderProps> = ({
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="font-headline-md text-headline-md text-on-surface font-bold truncate">
-                      {appMode === 'motorista' ? 'Carlos Eduardo Silva' : 'Gestão Operacional'}
+                      {appMode === 'motorista' ? driverName ?? 'Motorista' : 'Gestão Operacional'}
                     </span>
                     <span className="font-body-sm text-body-sm text-on-surface-variant truncate">
                       {appMode === 'motorista' ? 'Motorista Autônomo / Parceiro' : 'despacho@rotasmart.com'}

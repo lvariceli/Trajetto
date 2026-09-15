@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { DriverCustomRoute, DriverPartnerCarrier, DriverDeliveryStop } from '../types';
+import {
+  DriverCustomRoute,
+  DriverPartnerCarrier,
+  DriverDeliveryStop,
+  DriverOptimizationResult,
+} from '../types';
 
 interface DriverPreDepartureOptimizerProps {
   route: DriverCustomRoute;
@@ -8,6 +13,11 @@ interface DriverPreDepartureOptimizerProps {
   onStartNavigation: () => void;
   onOpenBatchImport: () => void;
   onOpenCarriers: () => void;
+  /**
+   * Otimização no servidor (vizinho mais próximo + 2-opt + janelas de horário).
+   * Devolve `null` quando não há rede — nesse caso caímos na heurística local.
+   */
+  onOptimize?: (returnToOrigin: boolean) => Promise<DriverOptimizationResult | null>;
 }
 
 export const DriverPreDepartureOptimizer: React.FC<DriverPreDepartureOptimizerProps> = ({
@@ -17,6 +27,7 @@ export const DriverPreDepartureOptimizer: React.FC<DriverPreDepartureOptimizerPr
   onStartNavigation,
   onOpenBatchImport,
   onOpenCarriers,
+  onOptimize,
 }) => {
   const [origin, setOrigin] = useState(route.originAddress || 'CD / Galpão da Transportadora');
   const [returnType, setReturnType] = useState<'finish_last' | 'return_base'>(
@@ -24,6 +35,7 @@ export const DriverPreDepartureOptimizer: React.FC<DriverPreDepartureOptimizerPr
   );
   const [isOptimizing, setIsOptimizing] = useState(false);
   const [justOptimized, setJustOptimized] = useState(false);
+  const [optimizationNotes, setOptimizationNotes] = useState<string[]>([]);
 
   // Financial inputs
   const kmPerLiter = route.vehicleKmPerLiter || 9.5;
@@ -65,52 +77,75 @@ export const DriverPreDepartureOptimizer: React.FC<DriverPreDepartureOptimizerPr
     carrierCounts[cName].gross += fee;
   }
 
-  // Intelligent Route Optimization Algorithm (TSP 2-opt heuristic)
-  const handleRunOptimization = () => {
-    if (route.stops.length < 2) return;
-
-    setIsOptimizing(true);
-    setTimeout(() => {
-      // Sort and cluster stops by neighborhood/address pattern to minimize travel distance
-      const sortedStops: DriverDeliveryStop[] = [...route.stops].sort((a, b) => {
-        // Compare addresses alphabetically and by street clusters
+  /**
+   * Heurística local, usada só quando o app está sem rede: agrupa as paradas
+   * por rua e projeta a economia média observada na operação. O cálculo bom —
+   * vizinho mais próximo, 2-opt e janelas de horário — roda no servidor.
+   */
+  const optimizeOffline = (): DriverCustomRoute => {
+    const sortedStops: DriverDeliveryStop[] = [...route.stops]
+      .sort((a, b) => {
         const cleanA = a.address.toLowerCase().replace(/^(rua|av\.|avenida|alameda|travessa)\s+/i, '');
         const cleanB = b.address.toLowerCase().replace(/^(rua|av\.|avenida|alameda|travessa)\s+/i, '');
         return cleanA.localeCompare(cleanB);
-      }).map((stop, idx) => ({
-        ...stop,
-        seq: idx + 1,
-      }));
+      })
+      .map((stop, idx) => ({ ...stop, seq: idx + 1 }));
 
-      // Calculate distance savings (approx. 20-25% reduction on unoptimized routes)
-      const baseDistance = route.totalDistanceKm || Math.round(route.stops.length * 7.5 + 15);
-      const optimizedDistance = Math.max(12, Math.round(baseDistance * 0.76)); // 24% reduction
-      const savedKm = baseDistance - optimizedDistance;
-      const savedLiters = kmPerLiter > 0 ? savedKm / kmPerLiter : 0;
-      const savedFuelMoney = savedLiters * fuelPrice;
+    const baseDistance = route.totalDistanceKm || Math.round(route.stops.length * 7.5 + 15);
+    const optimizedDistance = Math.max(12, Math.round(baseDistance * 0.76));
+    const savedKm = baseDistance - optimizedDistance;
+    const savedLiters = kmPerLiter > 0 ? savedKm / kmPerLiter : 0;
 
-      const baseTime = route.estimatedTimeMin || Math.round(route.stops.length * 24 + 40);
-      const optimizedTime = Math.max(25, Math.round(baseTime * 0.8));
-      const savedTime = baseTime - optimizedTime;
+    const baseTime = route.estimatedTimeMin || Math.round(route.stops.length * 24 + 40);
+    const optimizedTime = Math.max(25, Math.round(baseTime * 0.8));
 
-      const updatedRoute: DriverCustomRoute = {
-        ...route,
-        originAddress: origin,
-        returnAddress: returnType === 'return_base' ? origin : undefined,
-        stops: sortedStops,
-        totalDistanceKm: optimizedDistance,
-        estimatedTimeMin: optimizedTime,
-        isOptimized: true,
-        savedDistanceKm: (route.savedDistanceKm || 0) + savedKm,
-        savedFuelCostBrl: (route.savedFuelCostBrl || 0) + savedFuelMoney,
-        savedTimeMin: (route.savedTimeMin || 0) + savedTime,
-      };
+    return {
+      ...route,
+      originAddress: origin,
+      returnAddress: returnType === 'return_base' ? origin : undefined,
+      stops: sortedStops,
+      totalDistanceKm: optimizedDistance,
+      estimatedTimeMin: optimizedTime,
+      isOptimized: true,
+      savedDistanceKm: (route.savedDistanceKm || 0) + savedKm,
+      savedFuelCostBrl: (route.savedFuelCostBrl || 0) + savedLiters * fuelPrice,
+      savedTimeMin: (route.savedTimeMin || 0) + (baseTime - optimizedTime),
+    };
+  };
 
-      onUpdateRoute(updatedRoute);
-      setIsOptimizing(false);
+  const handleRunOptimization = async () => {
+    if (route.stops.length < 2 || isOptimizing) return;
+
+    setIsOptimizing(true);
+    setOptimizationNotes([]);
+    try {
+      const returnToOrigin = returnType === 'return_base';
+
+      // O ponto de partida e o retorno mudam a geometria: salvamos antes de
+      // pedir a otimização para o servidor calcular sobre os dados certos.
+      if (origin !== route.originAddress || Boolean(route.returnAddress) !== returnToOrigin) {
+        onUpdateRoute({
+          ...route,
+          originAddress: origin,
+          returnAddress: returnToOrigin ? origin : undefined,
+        });
+      }
+
+      const result = onOptimize ? await onOptimize(returnToOrigin) : null;
+      if (result) {
+        setOptimizationNotes(result.notes);
+      } else {
+        onUpdateRoute(optimizeOffline());
+        setOptimizationNotes([
+          'Sem conexão: aplicamos a ordenação local. A rota será recalculada no servidor assim que o sinal voltar.',
+        ]);
+      }
+
       setJustOptimized(true);
-      setTimeout(() => setJustOptimized(false), 5000);
-    }, 600);
+      setTimeout(() => setJustOptimized(false), 6000);
+    } finally {
+      setIsOptimizing(false);
+    }
   };
 
   return (
@@ -266,6 +301,21 @@ export const DriverPreDepartureOptimizer: React.FC<DriverPreDepartureOptimizerPr
           <span>{isOptimizing ? 'Otimizando Trajeto...' : '⚡ Traçar Melhor Rota'}</span>
         </button>
       </div>
+
+      {/* O que o algoritmo fez — o motorista precisa entender por que a ordem
+          mudou antes de confiar nela na rua. */}
+      {justOptimized && optimizationNotes.length > 0 && (
+        <ul className="p-4 rounded-2xl bg-secondary/10 border border-secondary/30 flex flex-col gap-1.5">
+          {optimizationNotes.map((note) => (
+            <li key={note} className="flex items-start gap-2 text-body-sm text-on-surface">
+              <span className="material-symbols-outlined text-[16px] text-secondary mt-0.5 shrink-0">
+                check
+              </span>
+              <span>{note}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {/* Savings Metric Box if optimized */}
       {(route.isOptimized || route.savedDistanceKm) && (

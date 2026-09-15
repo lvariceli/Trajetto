@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Banco e mídias do protótipo (gerados em runtime)
+server/data/storage/

@@ -7,6 +7,7 @@ import {
   DriverExpense,
   DriverIncome,
   DriverPartnerCarrier,
+  DriverOptimizationResult,
 } from '../types';
 import { INITIAL_DRIVER_PROFILE, INITIAL_DRIVER_CARRIERS } from '../constants/assets';
 import { RouteProfitabilityCalculator } from '../components/RouteProfitabilityCalculator';
@@ -15,7 +16,7 @@ import { DriverBatchImportModal } from '../components/DriverBatchImportModal';
 import { DriverPreDepartureOptimizer } from '../components/DriverPreDepartureOptimizer';
 import { DriverRoutesArchiveView } from '../components/DriverRoutesArchiveView';
 import { DriverDeliveryProofModal } from '../components/DriverDeliveryProofModal';
-import { DriverEfficiencyUtilizationWidget } from '../components/DriverEfficiencyUtilizationWidget';
+import { LazyEfficiencyWidget as DriverEfficiencyUtilizationWidget } from '../components/LazyEfficiencyWidget';
 
 interface DriverRoutesScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -28,6 +29,15 @@ interface DriverRoutesScreenProps {
   onUpdateDriverExpenses?: (expenses: DriverExpense[]) => void;
   driverIncomes?: DriverIncome[];
   onUpdateDriverIncomes?: (incomes: DriverIncome[]) => void;
+  /** Transportadoras parceiras e perfil vêm do provider (API + cache offline). */
+  carriers?: DriverPartnerCarrier[];
+  onUpdateCarriers?: (carriers: DriverPartnerCarrier[]) => void;
+  profile?: DriverProfileConfig;
+  /** Otimização no servidor; ausente, o componente usa a heurística local. */
+  onOptimizeRoute?: (
+    routeId: string,
+    returnToOrigin: boolean
+  ) => Promise<DriverOptimizationResult | null>;
 }
 
 export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
@@ -41,6 +51,10 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
   onUpdateDriverExpenses,
   driverIncomes = [],
   onUpdateDriverIncomes,
+  carriers: carriersProp,
+  onUpdateCarriers,
+  profile: profileProp,
+  onOptimizeRoute,
 }) => {
   const handleSelectRoute = (id: string) => {
     if (typeof onSelectActiveRouteId === 'function') {
@@ -60,33 +74,13 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
   const [editingStop, setEditingStop] = useState<DriverDeliveryStop | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Load Driver Profile from localStorage or fallback
-  const profile: DriverProfileConfig = (() => {
-    try {
-      const saved = localStorage.getItem('rotasmart_driver_profile');
-      return saved ? { ...INITIAL_DRIVER_PROFILE, ...JSON.parse(saved) } : INITIAL_DRIVER_PROFILE;
-    } catch {
-      return INITIAL_DRIVER_PROFILE;
-    }
-  })();
-
-  // Load Driver Partner Carriers (Transportadoras Parceiras com taxas negociadas)
-  const [carriers, setCarriers] = useState<DriverPartnerCarrier[]>(() => {
-    try {
-      const saved = localStorage.getItem('trajetto_driver_carriers');
-      return saved ? JSON.parse(saved) : INITIAL_DRIVER_CARRIERS;
-    } catch {
-      return INITIAL_DRIVER_CARRIERS;
-    }
-  });
+  // Perfil e transportadoras chegam do provider; o fallback estático cobre o
+  // uso isolado da tela (Storybook, testes, sub-app sem provider).
+  const profile: DriverProfileConfig = profileProp ?? INITIAL_DRIVER_PROFILE;
+  const carriers: DriverPartnerCarrier[] = carriersProp ?? INITIAL_DRIVER_CARRIERS;
 
   const handleUpdateCarriers = (newCarriers: DriverPartnerCarrier[]) => {
-    setCarriers(newCarriers);
-    try {
-      localStorage.setItem('trajetto_driver_carriers', JSON.stringify(newCarriers));
-    } catch (e) {
-      console.error(e);
-    }
+    onUpdateCarriers?.(newCarriers);
     showToast('Transportadoras parceiras atualizadas!');
   };
 
@@ -645,6 +639,11 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
           onStartNavigation={() => onNavigate('driver-entregas')}
           onOpenBatchImport={() => setShowBatchImportModal(true)}
           onOpenCarriers={() => setShowCarriersModal(true)}
+          onOptimize={
+            onOptimizeRoute
+              ? (returnToOrigin) => onOptimizeRoute(currentRoute.id, returnToOrigin)
+              : undefined
+          }
         />
       )}
 
