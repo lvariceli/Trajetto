@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ASSETS } from '../constants/assets';
 import { AppMode, ActiveTab } from '../types';
+import { DirectUrlShareModal } from './DirectUrlShareModal';
 
 interface HeaderProps {
   currentHub: string;
@@ -20,6 +21,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [showHubDropdown, setShowHubDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
 
   const hubs = [
     'CD São Paulo Central',
@@ -167,8 +169,17 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Right Actions: Notifications & Profile */}
+        {/* Right Actions: Share, Notifications & Profile */}
         <div className="flex items-center gap-1 sm:gap-space-xs shrink-0">
+          {/* Direct Link / Share App Motorista button */}
+          <button
+            onClick={() => setShowShareModal(true)}
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center bg-surface-container hover:bg-surface-container-high text-secondary hover:text-on-surface transition-colors active:scale-95"
+            title="Acesso Direto ao App do Motorista (Link PWA)"
+          >
+            <span className="material-symbols-outlined text-[19px] sm:text-[20px]">share</span>
+          </button>
+
           {/* Notifications button */}
           <div className="relative">
             <button
@@ -322,6 +333,13 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Direct URL Share Modal for Driver */}
+      <DirectUrlShareModal
+        isOpen={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        currentMode={appMode}
+      />
     </header>
   );
 };

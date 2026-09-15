@@ -8,21 +8,21 @@ import { ActiveTab, AppMode, Vehicle, RouteSummary, Driver, OperationalCostConfi
 import { INITIAL_VEHICLES, INITIAL_ROUTES, INITIAL_DRIVERS, INITIAL_OPERATIONAL_CONFIG, INITIAL_DRIVER_ROUTES, INITIAL_DRIVER_EXPENSES, INITIAL_DRIVER_INCOMES } from './constants/assets';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
-import { DashboardScreen } from './screens/DashboardScreen';
-import { ImportScreen } from './screens/ImportScreen';
-import { OptimizeScreen } from './screens/OptimizeScreen';
-import { RoutesCockpitScreen } from './screens/RoutesCockpitScreen';
 import { ActiveNavigationScreen } from './screens/ActiveNavigationScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
-import { DriverOperationalCostScreen } from './screens/DriverOperationalCostScreen';
-import { DriverRoutesScreen } from './screens/DriverRoutesScreen';
-import { DriverExecutionScreen } from './screens/DriverExecutionScreen';
-import { DriverFinanceScreen } from './screens/DriverFinanceScreen';
-import { DriverProfileScreen } from './screens/DriverProfileScreen';
+import { EmpresaModule } from './modules/empresa/EmpresaModule';
+import { DriverModule } from './modules/driver/DriverModule';
 
 export default function App() {
+  // Check URL query parameters for direct links (?mode=motorista&standalone=true)
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const initialUrlMode = urlParams?.get('mode');
+  const isStandaloneDriver = urlParams?.get('standalone') === 'true' || urlParams?.get('pwa') === 'true';
+
   // App Mode: 'empresa' vs 'motorista'
   const [appMode, setAppMode] = useState<AppMode>(() => {
+    if (initialUrlMode === 'motorista' || initialUrlMode === 'empresa') {
+      return initialUrlMode;
+    }
     try {
       const saved = localStorage.getItem('rotasmart_app_mode');
       return (saved === 'motorista' || saved === 'empresa') ? saved : 'empresa';
@@ -32,12 +32,11 @@ export default function App() {
   });
 
   const [currentTab, setCurrentTab] = useState<ActiveTab>(() => {
-    try {
-      const savedMode = localStorage.getItem('rotasmart_app_mode');
-      return savedMode === 'motorista' ? 'driver-rotas' : 'dashboard';
-    } catch {
-      return 'dashboard';
-    }
+    const defaultMode = (initialUrlMode === 'motorista' || initialUrlMode === 'empresa')
+      ? initialUrlMode
+      : localStorage.getItem('rotasmart_app_mode');
+
+    return defaultMode === 'motorista' ? 'driver-rotas' : 'dashboard';
   });
 
   const [currentHub, setCurrentHub] = useState<string>('CD São Paulo Central');
@@ -182,6 +181,14 @@ export default function App() {
   // Switch between Empresa and Motorista modes
   const handleSwitchMode = (newMode: AppMode) => {
     setAppMode(newMode);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('mode', newMode);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore
+    }
+
     if (newMode === 'motorista') {
       // If currently on an Empresa tab, switch to Driver default
       const empresaTabs = ['dashboard', 'importar-pedidos', 'otimizar-vrp', 'cockpit-rotas', 'motoristas-custos', 'configuracoes'];
@@ -200,7 +207,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-surface text-on-surface flex flex-col selection:bg-primary selection:text-on-primary">
-      {/* Show header on standard tabs */}
+      {/* Show header on standard tabs (hide in standalone driver PWA mode if specified) */}
       {currentTab !== 'navegacao-ativa' && (
         <Header
           currentHub={currentHub}
@@ -213,40 +220,18 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className={`flex-1 w-full flex flex-col ${currentTab !== 'navegacao-ativa' ? 'pt-16' : ''}`}>
-        {/* ================= EMPRESA SCREENS ================= */}
-        {currentTab === 'dashboard' && (
-          <DashboardScreen
+        {/* ================= EMPRESA MODULE (SUBPASTA /src/modules/empresa) ================= */}
+        {appMode === 'empresa' && (
+          <EmpresaModule
+            currentTab={currentTab}
             onNavigate={handleNavigate}
+            currentHub={currentHub}
             routes={routes}
-            onSelectRoute={(id) => setSelectedRouteId(id)}
-          />
-        )}
-
-        {currentTab === 'importar-pedidos' && (
-          <ImportScreen onNavigate={handleNavigate} />
-        )}
-
-        {currentTab === 'otimizar-vrp' && (
-          <OptimizeScreen
-            onNavigate={handleNavigate}
+            selectedRouteId={selectedRouteId}
+            onSelectRouteId={setSelectedRouteId}
             vehicles={vehicles}
             onToggleVehicle={handleToggleVehicle}
             onToggleAllVehicles={handleToggleAllVehicles}
-          />
-        )}
-
-        {currentTab === 'cockpit-rotas' && (
-          <RoutesCockpitScreen
-            onNavigate={handleNavigate}
-            selectedRoute={selectedRoute}
-            allRoutes={routes}
-            onSelectRouteId={setSelectedRouteId}
-          />
-        )}
-
-        {currentTab === 'motoristas-custos' && (
-          <DriverOperationalCostScreen
-            onNavigate={handleNavigate}
             drivers={drivers}
             onUpdateDrivers={setDrivers}
             operationalConfig={operationalConfig}
@@ -254,54 +239,21 @@ export default function App() {
           />
         )}
 
-        {currentTab === 'configuracoes' && (
-          <SettingsScreen
-            onNavigate={handleNavigate}
-            currentHub={currentHub}
-          />
-        )}
-
-        {/* ================= MOTORISTA SCREENS ================= */}
-        {currentTab === 'driver-rotas' && (
-          <DriverRoutesScreen
+        {/* ================= MOTORISTA MODULE (SUBPASTA /src/modules/driver) ================= */}
+        {appMode === 'motorista' && (
+          <DriverModule
+            currentTab={currentTab}
             onNavigate={handleNavigate}
             driverRoutes={driverRoutes}
             onUpdateDriverRoutes={setDriverRoutes}
-            activeRouteId={activeDriverRouteId}
+            activeDriverRouteId={activeDriverRouteId}
             onSelectActiveRouteId={setActiveDriverRouteId}
-            onSelectRouteId={setActiveDriverRouteId}
             driverExpenses={driverExpenses}
             onUpdateDriverExpenses={setDriverExpenses}
             driverIncomes={driverIncomes}
             onUpdateDriverIncomes={setDriverIncomes}
-          />
-        )}
-
-        {currentTab === 'driver-entregas' && (
-          <DriverExecutionScreen
-            onNavigate={handleNavigate}
-            driverRoutes={driverRoutes}
-            onUpdateDriverRoutes={setDriverRoutes}
-            activeRouteId={activeDriverRouteId}
-          />
-        )}
-
-        {currentTab === 'driver-financeiro' && (
-          <DriverFinanceScreen
-            onNavigate={handleNavigate}
-            driverExpenses={driverExpenses}
-            onUpdateDriverExpenses={setDriverExpenses}
-            driverIncomes={driverIncomes}
-            onUpdateDriverIncomes={setDriverIncomes}
-            driverRoutes={driverRoutes}
-            activeRouteId={activeDriverRouteId}
-          />
-        )}
-
-        {currentTab === 'driver-perfil' && (
-          <DriverProfileScreen
-            onNavigate={handleNavigate}
             onSwitchMode={handleSwitchMode}
+            isStandalone={isStandaloneDriver}
           />
         )}
 
