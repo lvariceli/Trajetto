@@ -7,16 +7,11 @@ import {
   DriverExpense,
   DriverIncome,
   DriverPartnerCarrier,
-  DriverOptimizationResult,
 } from '../types';
 import { INITIAL_DRIVER_PROFILE, INITIAL_DRIVER_CARRIERS } from '../constants/assets';
-import { RouteProfitabilityCalculator } from '../components/RouteProfitabilityCalculator';
 import { DriverCarriersModal } from '../components/DriverCarriersModal';
 import { DriverBatchImportModal } from '../components/DriverBatchImportModal';
-import { DriverPreDepartureOptimizer } from '../components/DriverPreDepartureOptimizer';
-import { DriverRoutesArchiveView } from '../components/DriverRoutesArchiveView';
 import { DriverDeliveryProofModal } from '../components/DriverDeliveryProofModal';
-import { LazyEfficiencyWidget as DriverEfficiencyUtilizationWidget } from '../components/LazyEfficiencyWidget';
 
 interface DriverRoutesScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -33,11 +28,6 @@ interface DriverRoutesScreenProps {
   carriers?: DriverPartnerCarrier[];
   onUpdateCarriers?: (carriers: DriverPartnerCarrier[]) => void;
   profile?: DriverProfileConfig;
-  /** Otimização no servidor; ausente, o componente usa a heurística local. */
-  onOptimizeRoute?: (
-    routeId: string,
-    returnToOrigin: boolean
-  ) => Promise<DriverOptimizationResult | null>;
 }
 
 export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
@@ -54,7 +44,6 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
   carriers: carriersProp,
   onUpdateCarriers,
   profile: profileProp,
-  onOptimizeRoute,
 }) => {
   const handleSelectRoute = (id: string) => {
     if (typeof onSelectActiveRouteId === 'function') {
@@ -65,7 +54,6 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
     }
   };
 
-  const [mainTab, setMainTab] = useState<'ativas' | 'historico' | 'eficiencia'>('ativas');
   const [selectedProofStop, setSelectedProofStop] = useState<DriverDeliveryStop | null>(null);
   const [showNewRouteModal, setShowNewRouteModal] = useState(false);
   const [showAddStopModal, setShowAddStopModal] = useState(false);
@@ -346,101 +334,6 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
     showToast('Parada removida da rota.');
   };
 
-  const handleUpdateRoutePricing = (
-    updatedFields: Partial<DriverCustomRoute>,
-    applyToAllStops?: boolean
-  ) => {
-    if (!currentRoute) return;
-
-    const updatedRoutes = driverRoutes.map((r) => {
-      if (r.id === currentRoute.id) {
-        let updatedStops = r.stops;
-        if (applyToAllStops && updatedFields.fixedFeePerDelivery !== undefined) {
-          updatedStops = r.stops.map((s) => ({
-            ...s,
-            expectedEarnings: updatedFields.fixedFeePerDelivery!,
-          }));
-        }
-        return {
-          ...r,
-          ...updatedFields,
-          stops: updatedStops,
-        };
-      }
-      return r;
-    });
-
-    onUpdateDriverRoutes(updatedRoutes);
-    showToast('Parâmetros de custos e ganhos atualizados com sucesso!');
-  };
-
-  const handleSyncToFinance = (
-    gross: number,
-    expenses: { fuel: number; tolls: number; others: number }
-  ) => {
-    if (!currentRoute) return;
-
-    const now = new Date();
-    const timeStr = `Hoje, ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    if (onUpdateDriverIncomes && driverIncomes) {
-      const incId = `inc-route-${currentRoute.id}`;
-      const existingIdx = driverIncomes.findIndex((i) => i.id === incId);
-      const newIncome: DriverIncome = {
-        id: incId,
-        date: 'Hoje',
-        description: `Previsão Rota: ${currentRoute.name} (${currentRoute.stops.length} entregas)`,
-        category: currentRoute.source === 'empresa' ? 'entrega' : 'frete_particular',
-        amount: Number(gross.toFixed(2)),
-        status: 'a_receber',
-        paymentMethod: currentRoute.source === 'empresa' ? 'empresa' : 'pix',
-        payerName: currentRoute.companyName || 'Rota Particular',
-      };
-      let updatedIncomes = [...driverIncomes];
-      if (existingIdx >= 0) {
-        updatedIncomes[existingIdx] = newIncome;
-      } else {
-        updatedIncomes = [newIncome, ...updatedIncomes];
-      }
-      onUpdateDriverIncomes(updatedIncomes);
-    }
-
-    if (onUpdateDriverExpenses && driverExpenses) {
-      let updatedExpenses = [...driverExpenses];
-      if (expenses.fuel > 0) {
-        const fuelExpId = `exp-fuel-${currentRoute.id}`;
-        const fuelExp: DriverExpense = {
-          id: fuelExpId,
-          date: timeStr,
-          category: 'combustivel',
-          description: `Combustível Estimado Rota (${currentRoute.totalDistanceKm} km)`,
-          amount: Number(expenses.fuel.toFixed(2)),
-          fuelType: 'diesel',
-        };
-        const idx = updatedExpenses.findIndex((e) => e.id === fuelExpId);
-        if (idx >= 0) updatedExpenses[idx] = fuelExp;
-        else updatedExpenses = [fuelExp, ...updatedExpenses];
-      }
-
-      if (expenses.tolls > 0) {
-        const tollExpId = `exp-toll-${currentRoute.id}`;
-        const tollExp: DriverExpense = {
-          id: tollExpId,
-          date: timeStr,
-          category: 'pedagio',
-          description: `Pedágios Estimados Rota`,
-          amount: Number(expenses.tolls.toFixed(2)),
-        };
-        const idx = updatedExpenses.findIndex((e) => e.id === tollExpId);
-        if (idx >= 0) updatedExpenses[idx] = tollExp;
-        else updatedExpenses = [tollExp, ...updatedExpenses];
-      }
-      onUpdateDriverExpenses(updatedExpenses);
-    }
-
-    showToast('Valores da rota lançados no Extrato Financeiro!');
-  };
-
   const fixedFee = currentRoute?.fixedFeePerDelivery ?? (currentRoute?.stops?.[0]?.expectedEarnings || 15.00);
   const totalExpectedEarnings =
     (currentRoute?.dailyBaseEarnings || 0) +
@@ -467,137 +360,41 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
         </div>
       )}
 
-      {/* Driver Top Banner */}
-      <div className="p-4 rounded-2xl bg-gradient-to-r from-secondary-container/80 to-surface-container-high border border-secondary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-secondary text-on-secondary flex items-center justify-center font-bold text-xl shadow-lg shrink-0">
-            <span className="material-symbols-outlined text-[26px]">local_shipping</span>
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-headline-lg text-headline-lg font-bold text-on-surface">Minhas Rotas &amp; Entregas</h1>
-              <span className="px-2 py-0.5 rounded-full bg-secondary/20 text-secondary font-label-sm text-[11px] font-bold uppercase tracking-wider">
-                App do Motorista
-              </span>
-            </div>
-            <p className="text-body-sm text-on-surface-variant mt-0.5">
-              Monte sua própria rota do dia ou receba o roteiro da transportadora.
-            </p>
-          </div>
+      {/* Cabeçalho enxuto: cadastrar e escolher a rota é tudo que esta aba faz. */}
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-headline-lg text-headline-lg text-on-surface">Minhas rotas</h1>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">
+            Monte a rota do dia: nome, ponto de partida e destinos.
+          </p>
         </div>
+        <button
+          onClick={() => setShowNewRouteModal(true)}
+          className="min-h-[48px] px-4 rounded-full bg-secondary text-on-secondary font-label-lg text-label-lg flex items-center gap-1.5 active:scale-95 transition shrink-0"
+        >
+          <span className="material-symbols-outlined text-[20px]">add</span>
+          Nova rota
+        </button>
+      </header>
 
-        <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
-          <button
-            onClick={() => setShowCarriersModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container text-on-surface font-label-md text-label-md font-bold flex items-center gap-1.5 shadow-sm border border-outline-variant/30 active:scale-95 transition-all"
-            title="Gerenciar transportadoras e valores acordados"
-          >
-            <span className="material-symbols-outlined text-[18px] text-primary">storefront</span>
-            <span>Minhas Transportadoras</span>
-          </button>
-
-          <button
-            onClick={() => setShowBatchImportModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-surface-container-high hover:bg-surface-container text-on-surface font-label-md text-label-md font-bold flex items-center gap-1.5 shadow-sm border border-outline-variant/30 active:scale-95 transition-all"
-            title="Colar lista de encomendas do WhatsApp ou Romaneio"
-          >
-            <span className="material-symbols-outlined text-[18px] text-secondary">post_add</span>
-            <span>Colar Romaneio</span>
-          </button>
-
-          <button
-            onClick={() => setShowNewRouteModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-secondary hover:bg-secondary/90 text-on-secondary font-label-md text-label-md font-bold flex items-center gap-1.5 shadow-md active:scale-95 transition-all"
-          >
-            <span className="material-symbols-outlined text-[18px]">add_circle</span>
-            <span>Nova Rota</span>
-          </button>
-        </div>
+      <div className="flex gap-2">
+        <button
+          onClick={() => setShowBatchImportModal(true)}
+          className="flex-1 min-h-[48px] rounded-2xl bg-surface-container-low border border-outline-variant/25 text-on-surface font-label-md text-label-md flex items-center justify-center gap-1.5 active:scale-95 transition"
+        >
+          <span className="material-symbols-outlined text-[20px] text-primary">post_add</span>
+          Colar romaneio
+        </button>
+        <button
+          onClick={() => setShowCarriersModal(true)}
+          className="flex-1 min-h-[48px] rounded-2xl bg-surface-container-low border border-outline-variant/25 text-on-surface font-label-md text-label-md flex items-center justify-center gap-1.5 active:scale-95 transition"
+        >
+          <span className="material-symbols-outlined text-[20px] text-primary">storefront</span>
+          Transportadoras
+        </button>
       </div>
 
-      {/* Top View Mode Switcher: Planejamento / Hoje vs Arquivo & Histórico */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant/20 pb-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => setMainTab('ativas')}
-            className={`px-4 py-2.5 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-2 transition-all ${
-              mainTab === 'ativas'
-                ? 'bg-secondary text-on-secondary shadow-md'
-                : 'bg-surface-container hover:bg-surface-container-highest text-on-surface border border-outline-variant/25'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">alt_route</span>
-            <span>Rotas de Hoje &amp; Planejamento</span>
-          </button>
-
-          <button
-            onClick={() => setMainTab('eficiencia')}
-            className={`px-4 py-2.5 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-2 transition-all ${
-              mainTab === 'eficiencia'
-                ? 'bg-secondary text-on-secondary shadow-md'
-                : 'bg-surface-container hover:bg-surface-container-highest text-on-surface border border-outline-variant/25'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">monitoring</span>
-            <span>Eficiência &amp; Veículo</span>
-            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-secondary/20 text-secondary">
-              Recharts
-            </span>
-          </button>
-
-          <button
-            onClick={() => setMainTab('historico')}
-            className={`px-4 py-2.5 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-2 transition-all ${
-              mainTab === 'historico'
-                ? 'bg-secondary text-on-secondary shadow-md'
-                : 'bg-surface-container hover:bg-surface-container-highest text-on-surface border border-outline-variant/25'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[20px]">folder_special</span>
-            <span>Arquivo &amp; Consulta de Rotas</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${
-                mainTab === 'historico' ? 'bg-black/25 text-white' : 'bg-secondary/20 text-secondary'
-              }`}
-            >
-              {driverRoutes.length}
-            </span>
-          </button>
-        </div>
-
-        {mainTab === 'ativas' && (
-          <button
-            onClick={() => setMainTab('eficiencia')}
-            className="text-body-xs text-secondary hover:underline flex items-center gap-1 font-semibold self-start sm:self-auto py-1"
-          >
-            <span className="material-symbols-outlined text-[16px]">monitoring</span>
-            <span>Ver gráficos de cubagem e economia</span>
-          </button>
-        )}
-      </div>
-
-      {/* RENDER ARCHIVE VIEW, EFFICIENCY VIEW OR ACTIVE ROUTE PLANNING */}
-      {mainTab === 'historico' ? (
-        <DriverRoutesArchiveView
-          routes={driverRoutes}
-          carriers={carriers}
-          onSelectRoute={(id) => {
-            handleSelectRoute(id);
-            setMainTab('ativas');
-          }}
-          activeRouteId={activeRouteId}
-          onOpenLiveExecution={() => onNavigate('driver-entregas')}
-        />
-      ) : mainTab === 'eficiencia' ? (
-        <DriverEfficiencyUtilizationWidget
-          currentRoute={currentRoute}
-          routes={driverRoutes}
-          profile={profile}
-          onSelectRoute={(id) => handleSelectRoute(id)}
-          onStartNavigation={() => onNavigate('driver-entregas')}
-        />
-      ) : (
-        <>
+      {/* Seleção da rota do dia */}
           {/* Route Selector Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             {driverRoutes.map((route) => {
@@ -630,21 +427,23 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
             })}
           </div>
 
-      {/* Pre-Departure Route Optimizer & Intelligence (Antes de Sair) */}
-      {currentRoute && (
-        <DriverPreDepartureOptimizer
-          route={currentRoute}
-          carriers={carriers}
-          onUpdateRoute={handleUpdateCurrentRoute}
-          onStartNavigation={() => onNavigate('driver-entregas')}
-          onOpenBatchImport={() => setShowBatchImportModal(true)}
-          onOpenCarriers={() => setShowCarriersModal(true)}
-          onOptimize={
-            onOptimizeRoute
-              ? (returnToOrigin) => onOptimizeRoute(currentRoute.id, returnToOrigin)
-              : undefined
-          }
-        />
+      {/* A roteirização tem aba própria: daqui o motorista só escolhe a rota. */}
+      {currentRoute && currentRoute.stops.length > 0 && (
+        <button
+          onClick={() => onNavigate('driver-trajeto')}
+          className="min-h-[56px] rounded-2xl bg-secondary/10 border border-secondary/30 px-4 flex items-center gap-3 text-left active:scale-[0.99] transition"
+        >
+          <span className="material-symbols-outlined text-[24px] text-secondary">route</span>
+          <span className="flex-1 min-w-0">
+            <span className="font-label-lg text-label-lg text-on-surface block">
+              Traçar e otimizar o trajeto
+            </span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant block">
+              Sequência das {currentRoute.stops.length} paradas, mapa e economia de km
+            </span>
+          </span>
+          <span className="material-symbols-outlined text-on-surface-variant">chevron_right</span>
+        </button>
       )}
 
       {/* Active Route Overview Card */}
@@ -673,129 +472,18 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
               </p>
             </div>
 
-            {/* Action buttons */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                onClick={() => onNavigate('driver-trajeto')}
-                className="px-3.5 py-2 rounded-xl bg-secondary text-on-secondary font-label-md font-bold flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all text-body-sm shadow-md"
-                title="Ver Roteirização Otimizada e Mapa do Trajeto"
-              >
-                <span className="material-symbols-outlined text-[18px]">timeline</span>
-                <span>Roteirização de Trajeto</span>
-              </button>
-
-              <button
-                onClick={handleOptimizeRoute}
-                className="px-3 py-2 rounded-xl bg-primary-container text-on-primary-container font-label-md font-bold flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all text-body-sm"
-                title="Reorganizar paradas na sequência de menor percurso"
-              >
-                <span className="material-symbols-outlined text-[18px]">auto_fix_high</span>
-                <span>Otimizar</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setStopEarnings(currentRoute?.fixedFeePerDelivery ?? profile.defaultFeePerDelivery ?? 15.0);
-                  setShowAddStopModal(true);
-                }}
-                className="px-3 py-2 rounded-xl bg-surface-container-highest text-on-surface font-label-md font-bold flex items-center gap-1.5 hover:bg-surface-container active:scale-95 transition-all text-body-sm"
-              >
-                <span className="material-symbols-outlined text-[18px]">add_location_alt</span>
-                <span>Adicionar Parada</span>
-              </button>
-
-              <button
-                onClick={() => onNavigate('driver-entregas')}
-                className="px-4 py-2 rounded-xl bg-surface-container-highest hover:bg-surface-container text-on-surface font-label-md font-bold flex items-center gap-1.5 active:scale-95 transition-all text-body-sm border border-outline-variant/30"
-              >
-                <span className="material-symbols-outlined text-[18px] text-secondary">checklist</span>
-                <span>Baixa de Entregas</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Quick Metrics of this Route */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-surface-container flex flex-col justify-between">
-              <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
-                <span className="material-symbols-outlined text-[16px] text-primary">pin_drop</span>
-                Paradas &amp; Progresso
-              </span>
-              <div className="mt-1">
-                <span className="font-headline-md font-bold text-on-surface">{completedStopsCount}</span>
-                <span className="text-body-sm text-on-surface-variant font-medium"> / {currentRoute.stops.length} entregas</span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-surface-container flex flex-col justify-between">
-              <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
-                <span className="material-symbols-outlined text-[16px] text-secondary">route</span>
-                Distância Total
-              </span>
-              <div className="mt-1">
-                <span className="font-headline-md font-bold text-on-surface">{currentRoute.totalDistanceKm}</span>
-                <span className="text-body-sm text-on-surface-variant font-medium"> km estimados</span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-surface-container flex flex-col justify-between">
-              <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
-                <span className="material-symbols-outlined text-[16px] text-outline">schedule</span>
-                Tempo Estimado
-              </span>
-              <div className="mt-1">
-                <span className="font-headline-md font-bold text-on-surface">
-                  {Math.floor(currentRoute.estimatedTimeMin / 60)}h {currentRoute.estimatedTimeMin % 60}m
-                </span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-xl bg-surface-container border border-secondary/35 flex flex-col justify-between">
-              <span className="text-label-sm text-secondary font-semibold flex items-center justify-between">
-                <span className="flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[16px]">payments</span>
-                  Ganhos &amp; Lucro
-                </span>
-                <span className="text-[10px] px-1.5 py-0.2 rounded bg-secondary/15 font-bold text-secondary">
-                  {totalExpectedEarnings > 0 ? `${Math.round((netEstimatedEarnings / totalExpectedEarnings) * 100)}% líq.` : '0%'}
-                </span>
-              </span>
-              <div className="mt-1">
-                <div className="flex items-baseline gap-1.5 flex-wrap">
-                  <span className="font-headline-md font-extrabold text-secondary">
-                    R$ {netEstimatedEarnings.toFixed(2)}
-                  </span>
-                  <span className="text-[11px] font-bold text-secondary/80">
-                    líquido
-                  </span>
-                </div>
-                <span className="text-[11px] block text-on-surface-variant">
-                  Bruto: R$ {totalExpectedEarnings.toFixed(2)} • Custos: -R$ {totalEstimatedCosts.toFixed(2)}
-                </span>
-              </div>
-            </div>
+            <button
+              onClick={() => {
+                setStopEarnings(currentRoute.fixedFeePerDelivery ?? profile.defaultFeePerDelivery ?? 15.0);
+                setShowAddStopModal(true);
+              }}
+              className="min-h-[48px] px-4 rounded-xl bg-secondary text-on-secondary font-label-lg text-label-lg flex items-center justify-center gap-1.5 active:scale-95 transition shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]">add_location_alt</span>
+              <span>Adicionar destino</span>
+            </button>
           </div>
         </div>
-      )}
-
-      {/* Interactive Profitability & Cost Calculator */}
-      {currentRoute && (
-        <RouteProfitabilityCalculator
-          route={currentRoute}
-          onUpdateRoutePricing={handleUpdateRoutePricing}
-          onSyncToFinance={handleSyncToFinance}
-        />
-      )}
-
-      {/* Driver Efficiency & Vehicle Utilization Widget (Recharts) */}
-      {currentRoute && (
-        <DriverEfficiencyUtilizationWidget
-          currentRoute={currentRoute}
-          routes={driverRoutes}
-          profile={profile}
-          onSelectRoute={(id) => handleSelectRoute(id)}
-          onStartNavigation={() => onNavigate('driver-entregas')}
-        />
       )}
 
       {/* Stops Sequence List */}
@@ -941,8 +629,6 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
           </div>
         )}
       </div>
-        </>
-      )}
 
       {/* MODAL: Nova Rota Própria */}
       {showNewRouteModal && (

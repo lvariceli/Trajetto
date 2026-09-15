@@ -9,6 +9,7 @@ export type ActiveTab =
   | 'configuracoes'
   | 'motoristas-custos'
   // Abas da Visão Motorista
+  | 'driver-inicio'
   | 'driver-rotas'
   | 'driver-trajeto'
   | 'driver-entregas'

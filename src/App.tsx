@@ -32,6 +32,7 @@ const RouteFallback: React.FC = () => (
 );
 
 const DRIVER_TABS: ActiveTab[] = [
+  'driver-inicio',
   'driver-rotas',
   'driver-trajeto',
   'driver-entregas',
@@ -89,7 +90,7 @@ export default function App() {
   });
 
   const [currentTab, setCurrentTab] = useState<ActiveTab>(() =>
-    (initialUrlInfo.mode ?? 'motorista') === 'empresa' ? 'dashboard' : 'driver-rotas'
+    (initialUrlInfo.mode ?? 'motorista') === 'empresa' ? 'dashboard' : 'driver-inicio'
   );
 
   /* -------------------- estado da visão Empresa (secundária) --------------- */
@@ -146,7 +147,7 @@ export default function App() {
       const urlInfo = getModeFromUrl();
       if (urlInfo.mode && urlInfo.mode !== appMode) {
         setAppMode(urlInfo.mode);
-        setCurrentTab(urlInfo.mode === 'motorista' ? 'driver-rotas' : 'dashboard');
+        setCurrentTab(urlInfo.mode === 'motorista' ? 'driver-inicio' : 'dashboard');
       }
     };
 
@@ -183,7 +184,7 @@ export default function App() {
     }
 
     if (newMode === 'motorista' && EMPRESA_TABS.includes(currentTab)) {
-      setCurrentTab('driver-rotas');
+      setCurrentTab('driver-inicio');
     } else if (newMode === 'empresa' && DRIVER_TABS.includes(currentTab)) {
       setCurrentTab('dashboard');
     }

@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { fetchClosing, type ClosingStatement } from '../api/driverApi';
 import { copyToClipboard } from '../utils/media';
 import { DriverExpense, DriverIncome, DriverCustomRoute, ActiveTab } from '../types';
-import { LazyEfficiencyWidget as DriverEfficiencyUtilizationWidget } from '../components/LazyEfficiencyWidget';
 
 interface DriverFinanceScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -24,7 +23,9 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
   activeRouteId,
 }) => {
   const currentRoute = driverRoutes.find((r) => r.id === activeRouteId) || driverRoutes[0];
-  const [activeTab, setActiveTab] = useState<'resumo' | 'despesas' | 'recebimentos' | 'fechamento' | 'eficiencia'>('resumo');
+  const [activeTab, setActiveTab] = useState<
+    'resumo' | 'despesas' | 'recebimentos' | 'fechamento'
+  >('resumo');
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [showAddIncomeModal, setShowAddIncomeModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -342,7 +343,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
           onClick={() => setActiveTab('resumo')}
           className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'resumo'
-              ? 'bg-secondary text-on-secondary shadow-sm'
+              ? 'bg-surface-container-high text-on-surface border border-outline-variant/30'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
           }`}
         >
@@ -354,7 +355,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
           onClick={() => setActiveTab('despesas')}
           className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'despesas'
-              ? 'bg-error text-on-error shadow-sm'
+              ? 'bg-surface-container-high text-on-surface border border-outline-variant/30'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
           }`}
         >
@@ -366,7 +367,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
           onClick={() => setActiveTab('recebimentos')}
           className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'recebimentos'
-              ? 'bg-primary text-on-primary shadow-sm'
+              ? 'bg-surface-container-high text-on-surface border border-outline-variant/30'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
           }`}
         >
@@ -378,7 +379,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
           onClick={() => setActiveTab('fechamento')}
           className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
             activeTab === 'fechamento'
-              ? 'bg-surface-container-highest text-on-surface shadow-sm'
+              ? 'bg-surface-container-high text-on-surface border border-outline-variant/30'
               : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
           }`}
         >
@@ -386,27 +387,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
           <span>Fechamento &amp; PIX</span>
         </button>
 
-        <button
-          onClick={() => setActiveTab('eficiencia')}
-          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-colors ${
-            activeTab === 'eficiencia'
-              ? 'bg-secondary text-on-secondary shadow-sm'
-              : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
-          }`}
-        >
-          <span className="material-symbols-outlined text-[18px]">monitoring</span>
-          <span>Eficiência &amp; Veículo</span>
-        </button>
       </div>
-
-      {/* TAB CONTENT: Eficiência & Veículo (Recharts) */}
-      {activeTab === 'eficiencia' && (
-        <DriverEfficiencyUtilizationWidget
-          currentRoute={currentRoute}
-          routes={driverRoutes}
-          onStartNavigation={() => onNavigate('driver-entregas')}
-        />
-      )}
 
       {/* TAB CONTENT: Resumo */}
       {activeTab === 'resumo' && (

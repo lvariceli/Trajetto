@@ -1,5 +1,10 @@
 import React, { useState } from 'react';
-import { DriverCustomRoute, DriverDeliveryStop, ActiveTab } from '../types';
+import {
+  DriverCustomRoute,
+  DriverDeliveryStop,
+  ActiveTab,
+  DriverOptimizationResult,
+} from '../types';
 
 interface DriverTrajectoryScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -7,6 +12,11 @@ interface DriverTrajectoryScreenProps {
   onUpdateDriverRoutes: (routes: DriverCustomRoute[]) => void;
   activeRouteId: string;
   onSelectActiveRouteId: (id: string) => void;
+  /** Otimização no servidor; sem rede, cai na ordenação local. */
+  onOptimizeRoute?: (
+    routeId: string,
+    returnToOrigin?: boolean
+  ) => Promise<DriverOptimizationResult | null>;
 }
 
 export const DriverTrajectoryScreen: React.FC<DriverTrajectoryScreenProps> = ({
@@ -15,6 +25,7 @@ export const DriverTrajectoryScreen: React.FC<DriverTrajectoryScreenProps> = ({
   onUpdateDriverRoutes,
   activeRouteId,
   onSelectActiveRouteId,
+  onOptimizeRoute,
 }) => {
   const currentRoute = driverRoutes.find((r) => r.id === activeRouteId) || driverRoutes[0];
   const stops = currentRoute?.stops || [];
@@ -24,6 +35,7 @@ export const DriverTrajectoryScreen: React.FC<DriverTrajectoryScreenProps> = ({
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<'todos' | 'pendentes' | 'concluidas'>('todos');
   const [highlightedStopId, setHighlightedStopId] = useState<string | null>(null);
+  const [optimizationNotes, setOptimizationNotes] = useState<string[]>([]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -37,56 +49,74 @@ export const DriverTrajectoryScreen: React.FC<DriverTrajectoryScreenProps> = ({
   const deliveredCount = stops.filter((s) => s.status === 'entregue').length;
   const pendingCount = stops.filter((s) => s.status === 'pendente' || s.status === 'em_transito').length;
 
-  // Run VRP sequence optimization
-  const handleOptimizeSequence = () => {
+  /**
+   * Ordenação local — só entra em cena sem rede. Agrupa por rua e projeta a
+   * economia média; o cálculo bom (vizinho mais próximo, 2-opt e janelas de
+   * horário) roda no servidor.
+   */
+  const optimizeOffline = () => {
+    const finishedStops = stops.filter((s) => s.status === 'entregue');
+    const pendingStops = stops.filter((s) => s.status !== 'entregue');
+
+    const sortedPending = [...pendingStops].sort((a, b) => {
+      const streetA = a.address.toLowerCase().replace(/^(rua|av\.|avenida|alameda|rodovia|praça)\s+/i, '');
+      const streetB = b.address.toLowerCase().replace(/^(rua|av\.|avenida|alameda|rodovia|praça)\s+/i, '');
+      return streetA.localeCompare(streetB);
+    });
+
+    const reorderedPending = sortedPending.map((stop, idx) => ({
+      ...stop,
+      status: (idx === 0 ? 'em_transito' : 'pendente') as 'em_transito' | 'pendente',
+    }));
+
+    const finalStops: DriverDeliveryStop[] = [...finishedStops, ...reorderedPending].map(
+      (s, idx) => ({ ...s, seq: idx + 1 })
+    );
+
+    const baseKm = currentRoute.totalDistanceKm || Math.round(stops.length * 7.5 + 15);
+    const optimizedKm = Math.max(12, Math.round(baseKm * 0.76));
+
+    const updatedRoute: DriverCustomRoute = {
+      ...currentRoute,
+      stops: finalStops,
+      totalDistanceKm: optimizedKm,
+      isOptimized: true,
+      savedDistanceKm: (currentRoute.savedDistanceKm || 0) + (baseKm - optimizedKm),
+    };
+    onUpdateDriverRoutes(driverRoutes.map((r) => (r.id === currentRoute.id ? updatedRoute : r)));
+    return baseKm - optimizedKm;
+  };
+
+  const handleOptimizeSequence = async () => {
     if (stops.length < 2) {
       showToast('Adicione ao menos 2 paradas para calcular a melhor sequência.');
       return;
     }
+    if (isOptimizing) return;
 
     setIsOptimizing(true);
-    setTimeout(() => {
-      // Keep finished stops at beginning, then optimize pending stops by geographical cluster
-      const finishedStops = stops.filter((s) => s.status === 'entregue');
-      const pendingStops = stops.filter((s) => s.status !== 'entregue');
-
-      // Sort pending stops alphabetically by address/street to cluster neighborhoods
-      const sortedPending = [...pendingStops].sort((a, b) => {
-        const streetA = a.address.toLowerCase().replace(/^(rua|av\.|avenida|alameda|rodovia|praça)\s+/i, '');
-        const streetB = b.address.toLowerCase().replace(/^(rua|av\.|avenida|alameda|rodovia|praça)\s+/i, '');
-        return streetA.localeCompare(streetB);
-      });
-
-      // Mark the very first pending as 'em_transito'
-      const reorderedPending = sortedPending.map((stop, idx) => ({
-        ...stop,
-        status: (idx === 0 ? 'em_transito' : 'pendente') as 'em_transito' | 'pendente',
-      }));
-
-      const finalStops: DriverDeliveryStop[] = [...finishedStops, ...reorderedPending].map((s, idx) => ({
-        ...s,
-        seq: idx + 1,
-      }));
-
-      const baseKm = currentRoute.totalDistanceKm || Math.round(stops.length * 7.5 + 15);
-      const optimizedKm = Math.max(12, Math.round(baseKm * 0.76)); // ~24% savings
-      const savedDistance = baseKm - optimizedKm;
-
-      const updatedRoute: DriverCustomRoute = {
-        ...currentRoute,
-        stops: finalStops,
-        totalDistanceKm: optimizedKm,
-        isOptimized: true,
-        savedDistanceKm: (currentRoute.savedDistanceKm || 0) + savedDistance,
-      };
-
-      const updatedAll = driverRoutes.map((r) => (r.id === currentRoute.id ? updatedRoute : r));
-      onUpdateDriverRoutes(updatedAll);
-      setIsOptimizing(false);
+    setOptimizationNotes([]);
+    try {
+      const result = onOptimizeRoute ? await onOptimizeRoute(currentRoute.id) : null;
+      if (result) {
+        setOptimizationNotes(result.notes);
+        showToast(
+          result.savedDistanceKm > 0
+            ? `Sequência otimizada: ${result.savedDistanceKm.toFixed(1)} km a menos.`
+            : 'Sequência recalculada respeitando as janelas de horário.'
+        );
+      } else {
+        const saved = optimizeOffline();
+        setOptimizationNotes([
+          'Sem conexão: aplicamos a ordenação local. O servidor recalcula quando o sinal voltar.',
+        ]);
+        showToast(`Rota reordenada localmente (~${saved} km).`);
+      }
       setJustOptimized(true);
-      showToast(`Rota otimizada com sucesso! Economia estimada de ${savedDistance} km.`);
-      setTimeout(() => setJustOptimized(false), 5000);
-    }, 700);
+      setTimeout(() => setJustOptimized(false), 6000);
+    } finally {
+      setIsOptimizing(false);
+    }
   };
 
   // Move stop up or down manually
@@ -218,380 +248,29 @@ export const DriverTrajectoryScreen: React.FC<DriverTrajectoryScreenProps> = ({
         })}
       </div>
 
-      {/* METRIC STRIP */}
-      <div
-        style={{ height: '171px', width: '349px' }}
-        className="grid grid-cols-2 sm:grid-cols-4 gap-3"
-      >
-        <div className="p-3 rounded-2xl bg-surface-container-high border border-outline-variant/15 flex flex-col justify-between">
-          <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
-            <span className="material-symbols-outlined text-[16px] text-secondary">pin_drop</span>
-            Progresso Geral
-          </span>
-          <div className="mt-1">
-            <span className="font-headline-md font-bold text-on-surface">{deliveredCount}</span>
-            <span className="text-body-sm text-on-surface-variant"> / {stops.length} entregas</span>
-          </div>
-          <div className="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden mt-2">
-            <div
-              className="bg-secondary h-full rounded-full transition-all duration-500"
-              style={{ width: `${stops.length > 0 ? (deliveredCount / stops.length) * 100 : 0}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="p-3 rounded-2xl bg-surface-container-high border border-outline-variant/15 flex flex-col justify-between">
-          <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
-            <span className="material-symbols-outlined text-[16px] text-primary">navigation</span>
-            Distância Prevista
-          </span>
-          <div className="mt-1">
-            <span className="font-headline-md font-bold text-on-surface">{currentRoute.totalDistanceKm}</span>
-            <span className="text-body-sm text-on-surface-variant"> km</span>
-          </div>
-          {currentRoute.savedDistanceKm && currentRoute.savedDistanceKm > 0 ? (
-            <span className="text-[11px] font-bold text-secondary mt-1">
-              ✓ Economia de {currentRoute.savedDistanceKm} km
-            </span>
-          ) : (
-            <span className="text-[11px] text-on-surface-variant mt-1">Rota padrão</span>
-          )}
-        </div>
-
-        <div className="p-3 rounded-2xl bg-surface-container-high border border-outline-variant/15 flex flex-col justify-between">
-          <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
-            <span className="material-symbols-outlined text-[16px] text-outline">schedule</span>
-            Tempo Estimado
-          </span>
-          <div className="mt-1">
-            <span className="font-headline-md font-bold text-on-surface">
-              {Math.floor(currentRoute.estimatedTimeMin / 60)}h {currentRoute.estimatedTimeMin % 60}m
-            </span>
-          </div>
-          <span className="text-[11px] text-on-surface-variant mt-1">
-            {pendingCount} paradas restantes
-          </span>
-        </div>
-
-        <div className="p-3 rounded-2xl bg-surface-container-high border border-secondary/30 flex flex-col justify-between">
-          <span className="text-label-sm text-secondary font-bold flex items-center gap-1">
-            <span className="material-symbols-outlined text-[16px]">verified</span>
-            Status da Rota
-          </span>
-          <div className="mt-1">
-            <span className="font-headline-md font-bold text-secondary">
-              {currentRoute.isOptimized ? 'Otimizada' : 'Sequencial'}
-            </span>
-          </div>
-          <span className="text-[11px] text-on-surface-variant mt-1">
-            {currentRoute.isOptimized ? 'Ordem inteligente' : 'Clique em otimizar'}
-          </span>
-        </div>
-      </div>
-
-      {/* ========================================================= */}
-      {/* MAPA INTERATIVO DA ROTA COM DESTAQUE DA PARADA ATUAL E PRÓXIMAS */}
-      {/* ========================================================= */}
-      <div className="rounded-3xl bg-surface-container-high border border-outline-variant/20 overflow-hidden shadow-lg flex flex-col">
-        {/* Map Header Toolbar */}
-        <div className="p-4 bg-surface-container border-b border-outline-variant/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-secondary text-[22px]">map</span>
-            <div>
-              <h3 className="font-headline-md text-headline-md font-bold text-on-surface">
-                Mapa do Trajeto Otimizado
-              </h3>
-              <p className="text-body-xs text-on-surface-variant">
-                Partida de: <strong>{currentRoute.originAddress}</strong>
-              </p>
-            </div>
-          </div>
-
-          {/* Legend */}
-          <div className="flex items-center gap-3 text-body-xs font-medium flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-primary ring-2 ring-primary/40 animate-pulse"></span>
-              <span className="text-on-surface">Atual (#{(activeStop?.seq || 1)})</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-secondary"></span>
-              <span className="text-on-surface">Entregue</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-surface-container-highest border border-outline-variant/40"></span>
-              <span className="text-on-surface-variant">Próximas em sequência</span>
-            </div>
-          </div>
-        </div>
-
-        {/* SVG Interactive Telemetry Map Canvas */}
-        <div className="relative w-full h-[320px] sm:h-[380px] bg-[#0c131d] overflow-hidden select-none">
-          {/* Street grid background */}
-          <svg className="absolute inset-0 w-full h-full opacity-20" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <pattern id="street-grid" width="60" height="60" patternUnits="userSpaceOnUse">
-                <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#2563eb" strokeWidth="0.8" />
-                <circle cx="30" cy="30" r="1.5" fill="#4edea3" opacity="0.4" />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#street-grid)" />
-          </svg>
-
-          {/* GPS Trajectory Polyline connecting Origin -> Stop 1 -> Stop 2 -> ... */}
-          <svg className="absolute inset-0 w-full h-full" viewBox="0 0 1000 500" preserveAspectRatio="none">
-            <defs>
-              <linearGradient id="routeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#4edea3" />
-                <stop offset="50%" stopColor="#2563eb" />
-                <stop offset="100%" stopColor="#ffb95f" />
-              </linearGradient>
-              <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="3" result="glow" />
-                <feComposite in="SourceGraphic" in2="glow" operator="over" />
-              </filter>
-            </defs>
-
-            {/* Simulated trajectory path across coordinates */}
-            {stops.length > 0 && (() => {
-              // Generate coordinate points dynamically based on stop count
-              const points: { x: number; y: number; seq: number; isDelivered: boolean; isCurrent: boolean }[] = [
-                { x: 100, y: 380, seq: 0, isDelivered: true, isCurrent: false }, // Origin Depot
-              ];
-
-              stops.forEach((stop, idx) => {
-                const step = 800 / (stops.length + 1);
-                const px = 120 + step * (idx + 1);
-                const py = 120 + ((idx % 3 === 0 ? 60 : idx % 2 === 0 ? 240 : 150) + (Math.sin(idx) * 40));
-                points.push({
-                  x: px,
-                  y: Math.max(70, Math.min(430, py)),
-                  seq: stop.seq,
-                  isDelivered: stop.status === 'entregue',
-                  isCurrent: stop.id === activeStop?.id || stop.status === 'em_transito',
-                });
-              });
-
-              // Full path string
-              const fullPathD = points.reduce((acc, pt, i) => {
-                if (i === 0) return `M ${pt.x} ${pt.y}`;
-                const prev = points[i - 1];
-                const cx = (prev.x + pt.x) / 2;
-                return `${acc} C ${cx} ${prev.y}, ${cx} ${pt.y}, ${pt.x} ${pt.y}`;
-              }, '');
-
-              // Build segments to distinguish:
-              // 1. Percorrido (Entregue) -> Verde esmeralda (#22c55e)
-              // 2. Atual em Trânsito -> Azul brilhante com pulso (#3b82f6)
-              // 3. Próximas em sequência -> Linha tracejada âmbar/cinza (#94a3b8)
-              const segments = [];
-              for (let i = 1; i < points.length; i++) {
-                const p1 = points[i - 1];
-                const p2 = points[i];
-                const cx = (p1.x + p2.x) / 2;
-                const segD = `M ${p1.x} ${p1.y} C ${cx} ${p1.y}, ${cx} ${p2.y}, ${p2.x} ${p2.y}`;
-
-                let strokeColor = '#64748b'; // default upcoming
-                let strokeWidth = 3;
-                let strokeDash = '6 6';
-                let isPulse = false;
-
-                if (p2.isDelivered) {
-                  strokeColor = '#22c55e'; // entregue
-                  strokeWidth = 3.5;
-                  strokeDash = 'none';
-                } else if (p2.isCurrent) {
-                  strokeColor = '#3b82f6'; // em transito atual
-                  strokeWidth = 4.5;
-                  strokeDash = 'none';
-                  isPulse = true;
-                } else {
-                  strokeColor = '#94a3b8'; // próximas em sequência
-                  strokeWidth = 2.5;
-                  strokeDash = '5 4';
-                }
-
-                segments.push(
-                  <g key={`seg-${i}`}>
-                    {/* Shadow/Glow */}
-                    {(p2.isCurrent || p2.isDelivered) && (
-                      <path
-                        d={segD}
-                        fill="none"
-                        stroke={strokeColor}
-                        strokeWidth={strokeWidth + 4}
-                        strokeOpacity="0.25"
-                        filter="url(#glow)"
-                      />
-                    )}
-                    {/* Core Segment */}
-                    <path
-                      d={segD}
-                      fill="none"
-                      stroke={strokeColor}
-                      strokeWidth={strokeWidth}
-                      strokeDasharray={strokeDash}
-                      className={isPulse ? 'animate-pulse' : ''}
-                    />
-                  </g>
-                );
-              }
-
-              return (
-                <>
-                  {segments}
-                  {/* Flow animation arrow on active segment */}
-                  <path
-                    d={fullPathD}
-                    fill="none"
-                    stroke="#ffffff"
-                    strokeWidth="3"
-                    strokeDasharray="8 140"
-                    className="animate-pulse opacity-70"
-                  />
-                </>
-              );
-            })()}
-          </svg>
-
-          {/* HTML Markers Placed on Top of SVG Canvas */}
-          <div
-            style={{ fontSize: '16px', lineHeight: '14px' }}
-            className="absolute inset-0 pointer-events-none"
-          >
-            {/* Origin Depot Pin */}
-            <div
-              className="absolute pointer-events-auto transform -translate-x-1/2 -translate-y-1/2"
-              style={{ left: '10%', top: '76%' }}
-            >
-              <div className="flex flex-col items-center group cursor-pointer">
-                <div className="w-9 h-9 rounded-full bg-surface-container-highest text-white border-2 border-outline-variant flex items-center justify-center shadow-lg">
-                  <span className="material-symbols-outlined text-[18px]">warehouse</span>
-                </div>
-                <div className="px-2 py-0.5 mt-1 rounded bg-black/80 text-[10px] text-white font-bold whitespace-nowrap backdrop-blur-sm">
-                  Partida: Galpão CD
-                </div>
-              </div>
-            </div>
-
-            {/* Individual Delivery Stop Markers */}
-            {stops.map((stop, idx) => {
-              const step = 80 / (stops.length + 1);
-              const leftPercent = 12 + step * (idx + 1);
-              const topVariation = (idx % 3 === 0 ? 24 : idx % 2 === 0 ? 68 : 42) + (Math.sin(idx) * 8);
-              const topPercent = Math.max(16, Math.min(84, topVariation));
-
-              const isCurrent = stop.id === activeStop?.id || stop.status === 'em_transito';
-              const isDelivered = stop.status === 'entregue';
-              const isHighlighted = stop.id === highlightedStopId;
-
-              return (
-                <div
-                  key={stop.id}
-                  className="absolute pointer-events-auto transform -translate-x-1/2 -translate-y-1/2 transition-all duration-300"
-                  style={{ left: `${leftPercent}%`, top: `${topPercent}%` }}
-                  onClick={() => setHighlightedStopId(stop.id)}
-                >
-                  <div className="flex flex-col items-center group cursor-pointer">
-                    {/* Glowing pulse ring for current active stop */}
-                    {isCurrent && (
-                      <span className="absolute w-12 h-12 rounded-full bg-primary/40 animate-ping"></span>
-                    )}
-
-                    {/* Pin Circle */}
-                    <div
-                      className={`relative w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shadow-xl transition-transform group-hover:scale-125 ${
-                        isCurrent
-                          ? 'bg-primary text-on-primary ring-4 ring-primary/40 scale-110 z-20'
-                          : isDelivered
-                          ? 'bg-secondary text-on-secondary ring-2 ring-secondary/30'
-                          : 'bg-surface-container-highest text-on-surface border-2 border-outline-variant/40'
-                      }`}
-                    >
-                      {isDelivered ? (
-                        <span className="material-symbols-outlined text-[16px]">check</span>
-                      ) : (
-                        stop.seq
-                      )}
-                    </div>
-
-                    {/* Stop Label Pill */}
-                    <div
-                      className={`px-2 py-0.5 mt-1 rounded text-[10px] font-bold whitespace-nowrap backdrop-blur-md transition-all shadow-md ${
-                        isCurrent
-                          ? 'bg-primary text-on-primary ring-1 ring-white/30 z-20'
-                          : isHighlighted
-                          ? 'bg-secondary text-on-secondary z-10'
-                          : 'bg-black/75 text-white/90'
-                      }`}
-                    >
-                      <span>#{stop.seq} {stop.clientName.split(' ')[0]}</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Active Stop Floating Card in Map Corner */}
-          {activeStop && (
-            <div className="absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-md bg-surface-container/95 backdrop-blur-xl p-3.5 rounded-2xl border-2 border-primary/50 shadow-2xl z-30">
-              <span
-                style={{ fontSize: '14px' }}
-                className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-bold text-[10px] tracking-wider uppercase inline-flex items-center gap-1 mb-1.5"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
-                Parada Atual em Andamento (#{activeStop.seq})
-              </span>
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="text-body-xs font-mono font-bold text-secondary">
-                    R$ {activeStop.expectedEarnings.toFixed(2)}
-                  </span>
-                </div>
-                <h4 className="font-bold text-body-sm text-on-surface truncate">
-                  {activeStop.clientName}
-                </h4>
-                <p className="text-body-xs text-on-surface-variant truncate mt-0.5 flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[14px] text-outline shrink-0">location_on</span>
-                  <span>{activeStop.address}</span>
-                </p>
-              </div>
-
-              <div
-                style={{ height: '49px', width: '261px' }}
-                className="mt-2 flex items-center gap-2"
-              >
-                <a
-                  href={`https://maps.google.com/?q=${encodeURIComponent(activeStop.address)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 py-1.5 px-3 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1 hover:brightness-110 shadow-sm"
-                >
-                  <span className="material-symbols-outlined text-[15px]">directions</span>
-                  <span>Abrir no GPS</span>
-                </a>
-
-                <button
-                  onClick={() => onNavigate('driver-entregas')}
-                  className="py-1.5 px-3 rounded-lg bg-surface-container-highest hover:bg-surface-variant text-on-surface text-xs font-bold flex items-center gap-1"
-                >
-                  <span>Dar Baixa (POD)</span>
-                  <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
       {/* ========================================================= */}
       {/* 5. CABEÇALHO E PONTO DE PARTIDA DA SEQUÊNCIA */}
       {/* ========================================================= */}
       <div className="space-y-3 pt-2">
+        {/* O que o algoritmo fez com a ordem — sem isso o motorista não confia
+            na sequência que aparece logo abaixo. */}
+        {justOptimized && optimizationNotes.length > 0 && (
+          <ul className="p-4 rounded-2xl bg-secondary/10 border border-secondary/30 flex flex-col gap-1.5">
+            {optimizationNotes.map((note) => (
+              <li key={note} className="flex items-start gap-2 text-body-sm text-on-surface">
+                <span className="material-symbols-outlined text-[16px] text-secondary mt-0.5 shrink-0">
+                  check
+                </span>
+                <span>{note}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <h3 className="font-headline-md text-headline-md font-bold text-on-surface">
-              Sequência Detalhada do Trajeto
+              Sequência Otimizada do Trajeto
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface text-[11px] font-bold">
               {stops.length} pontos
@@ -919,6 +598,372 @@ export const DriverTrajectoryScreen: React.FC<DriverTrajectoryScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* ========================================================= */}
+      {/* MAPA INTERATIVO DA ROTA COM DESTAQUE DA PARADA ATUAL E PRÓXIMAS */}
+      {/* ========================================================= */}
+      <div className="rounded-3xl bg-surface-container-high border border-outline-variant/20 overflow-hidden shadow-lg flex flex-col">
+        {/* Map Header Toolbar */}
+        <div className="p-4 bg-surface-container border-b border-outline-variant/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-secondary text-[22px]">map</span>
+            <div>
+              <h3 className="font-headline-md text-headline-md font-bold text-on-surface">
+                Mapa do Trajeto Otimizado
+              </h3>
+              <p className="text-body-xs text-on-surface-variant">
+                Partida de: <strong>{currentRoute.originAddress}</strong>
+              </p>
+            </div>
+          </div>
+
+          {/* Legend */}
+          <div className="flex items-center gap-3 text-body-xs font-medium flex-wrap">
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-full bg-primary ring-2 ring-primary/40 animate-pulse"></span>
+              <span className="text-on-surface">Atual (#{(activeStop?.seq || 1)})</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-full bg-secondary"></span>
+              <span className="text-on-surface">Entregue</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="w-3 h-3 rounded-full bg-surface-container-highest border border-outline-variant/40"></span>
+              <span className="text-on-surface-variant">Próximas em sequência</span>
+            </div>
+          </div>
+        </div>
+
+        {/* SVG Interactive Telemetry Map Canvas */}
+        <div className="relative w-full h-[320px] sm:h-[380px] bg-[#0c131d] overflow-hidden select-none">
+          {/* Street grid background */}
+          <svg className="absolute inset-0 w-full h-full opacity-20" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <pattern id="street-grid" width="60" height="60" patternUnits="userSpaceOnUse">
+                <path d="M 60 0 L 0 0 0 60" fill="none" stroke="#2563eb" strokeWidth="0.8" />
+                <circle cx="30" cy="30" r="1.5" fill="#4edea3" opacity="0.4" />
+              </pattern>
+            </defs>
+            <rect width="100%" height="100%" fill="url(#street-grid)" />
+          </svg>
+
+          {/* GPS Trajectory Polyline connecting Origin -> Stop 1 -> Stop 2 -> ... */}
+          <svg className="absolute inset-0 w-full h-full" viewBox="0 0 1000 500" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="routeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#4edea3" />
+                <stop offset="50%" stopColor="#2563eb" />
+                <stop offset="100%" stopColor="#ffb95f" />
+              </linearGradient>
+              <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="3" result="glow" />
+                <feComposite in="SourceGraphic" in2="glow" operator="over" />
+              </filter>
+            </defs>
+
+            {/* Simulated trajectory path across coordinates */}
+            {stops.length > 0 && (() => {
+              // Generate coordinate points dynamically based on stop count
+              const points: { x: number; y: number; seq: number; isDelivered: boolean; isCurrent: boolean }[] = [
+                { x: 100, y: 380, seq: 0, isDelivered: true, isCurrent: false }, // Origin Depot
+              ];
+
+              stops.forEach((stop, idx) => {
+                const step = 800 / (stops.length + 1);
+                const px = 120 + step * (idx + 1);
+                const py = 120 + ((idx % 3 === 0 ? 60 : idx % 2 === 0 ? 240 : 150) + (Math.sin(idx) * 40));
+                points.push({
+                  x: px,
+                  y: Math.max(70, Math.min(430, py)),
+                  seq: stop.seq,
+                  isDelivered: stop.status === 'entregue',
+                  isCurrent: stop.id === activeStop?.id || stop.status === 'em_transito',
+                });
+              });
+
+              // Full path string
+              const fullPathD = points.reduce((acc, pt, i) => {
+                if (i === 0) return `M ${pt.x} ${pt.y}`;
+                const prev = points[i - 1];
+                const cx = (prev.x + pt.x) / 2;
+                return `${acc} C ${cx} ${prev.y}, ${cx} ${pt.y}, ${pt.x} ${pt.y}`;
+              }, '');
+
+              // Build segments to distinguish:
+              // 1. Percorrido (Entregue) -> Verde esmeralda (#22c55e)
+              // 2. Atual em Trânsito -> Azul brilhante com pulso (#3b82f6)
+              // 3. Próximas em sequência -> Linha tracejada âmbar/cinza (#94a3b8)
+              const segments = [];
+              for (let i = 1; i < points.length; i++) {
+                const p1 = points[i - 1];
+                const p2 = points[i];
+                const cx = (p1.x + p2.x) / 2;
+                const segD = `M ${p1.x} ${p1.y} C ${cx} ${p1.y}, ${cx} ${p2.y}, ${p2.x} ${p2.y}`;
+
+                let strokeColor = '#64748b'; // default upcoming
+                let strokeWidth = 3;
+                let strokeDash = '6 6';
+                let isPulse = false;
+
+                if (p2.isDelivered) {
+                  strokeColor = '#22c55e'; // entregue
+                  strokeWidth = 3.5;
+                  strokeDash = 'none';
+                } else if (p2.isCurrent) {
+                  strokeColor = '#3b82f6'; // em transito atual
+                  strokeWidth = 4.5;
+                  strokeDash = 'none';
+                  isPulse = true;
+                } else {
+                  strokeColor = '#94a3b8'; // próximas em sequência
+                  strokeWidth = 2.5;
+                  strokeDash = '5 4';
+                }
+
+                segments.push(
+                  <g key={`seg-${i}`}>
+                    {/* Shadow/Glow */}
+                    {(p2.isCurrent || p2.isDelivered) && (
+                      <path
+                        d={segD}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth={strokeWidth + 4}
+                        strokeOpacity="0.25"
+                        filter="url(#glow)"
+                      />
+                    )}
+                    {/* Core Segment */}
+                    <path
+                      d={segD}
+                      fill="none"
+                      stroke={strokeColor}
+                      strokeWidth={strokeWidth}
+                      strokeDasharray={strokeDash}
+                      className={isPulse ? 'animate-pulse' : ''}
+                    />
+                  </g>
+                );
+              }
+
+              return (
+                <>
+                  {segments}
+                  {/* Flow animation arrow on active segment */}
+                  <path
+                    d={fullPathD}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeWidth="3"
+                    strokeDasharray="8 140"
+                    className="animate-pulse opacity-70"
+                  />
+                </>
+              );
+            })()}
+          </svg>
+
+          {/* HTML Markers Placed on Top of SVG Canvas */}
+          <div
+            style={{ fontSize: '16px', lineHeight: '14px' }}
+            className="absolute inset-0 pointer-events-none"
+          >
+            {/* Origin Depot Pin */}
+            <div
+              className="absolute pointer-events-auto transform -translate-x-1/2 -translate-y-1/2"
+              style={{ left: '10%', top: '76%' }}
+            >
+              <div className="flex flex-col items-center group cursor-pointer">
+                <div className="w-9 h-9 rounded-full bg-surface-container-highest text-white border-2 border-outline-variant flex items-center justify-center shadow-lg">
+                  <span className="material-symbols-outlined text-[18px]">warehouse</span>
+                </div>
+                <div className="px-2 py-0.5 mt-1 rounded bg-black/80 text-[10px] text-white font-bold whitespace-nowrap backdrop-blur-sm">
+                  Partida: Galpão CD
+                </div>
+              </div>
+            </div>
+
+            {/* Individual Delivery Stop Markers */}
+            {stops.map((stop, idx) => {
+              const step = 80 / (stops.length + 1);
+              const leftPercent = 12 + step * (idx + 1);
+              const topVariation = (idx % 3 === 0 ? 24 : idx % 2 === 0 ? 68 : 42) + (Math.sin(idx) * 8);
+              const topPercent = Math.max(16, Math.min(84, topVariation));
+
+              const isCurrent = stop.id === activeStop?.id || stop.status === 'em_transito';
+              const isDelivered = stop.status === 'entregue';
+              const isHighlighted = stop.id === highlightedStopId;
+
+              return (
+                <div
+                  key={stop.id}
+                  className="absolute pointer-events-auto transform -translate-x-1/2 -translate-y-1/2 transition-all duration-300"
+                  style={{ left: `${leftPercent}%`, top: `${topPercent}%` }}
+                  onClick={() => setHighlightedStopId(stop.id)}
+                >
+                  <div className="flex flex-col items-center group cursor-pointer">
+                    {/* Glowing pulse ring for current active stop */}
+                    {isCurrent && (
+                      <span className="absolute w-12 h-12 rounded-full bg-primary/40 animate-ping"></span>
+                    )}
+
+                    {/* Pin Circle */}
+                    <div
+                      className={`relative w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shadow-xl transition-transform group-hover:scale-125 ${
+                        isCurrent
+                          ? 'bg-primary text-on-primary ring-4 ring-primary/40 scale-110 z-20'
+                          : isDelivered
+                          ? 'bg-secondary text-on-secondary ring-2 ring-secondary/30'
+                          : 'bg-surface-container-highest text-on-surface border-2 border-outline-variant/40'
+                      }`}
+                    >
+                      {isDelivered ? (
+                        <span className="material-symbols-outlined text-[16px]">check</span>
+                      ) : (
+                        stop.seq
+                      )}
+                    </div>
+
+                    {/* Stop Label Pill */}
+                    <div
+                      className={`px-2 py-0.5 mt-1 rounded text-[10px] font-bold whitespace-nowrap backdrop-blur-md transition-all shadow-md ${
+                        isCurrent
+                          ? 'bg-primary text-on-primary ring-1 ring-white/30 z-20'
+                          : isHighlighted
+                          ? 'bg-secondary text-on-secondary z-10'
+                          : 'bg-black/75 text-white/90'
+                      }`}
+                    >
+                      <span>#{stop.seq} {stop.clientName.split(' ')[0]}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+        </div>
+      </div>
+
+    {/* Parada atual logo abaixo do mapa: flutuando sobre ele, o cartão
+        cobria justamente os pinos numerados da sequência em telas estreitas. */}
+        {activeStop && (
+          <div className="bg-surface-container p-3.5 rounded-2xl border-2 border-primary/50 shadow-lg">
+            <span
+              style={{ fontSize: '14px' }}
+              className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-bold text-[10px] tracking-wider uppercase inline-flex items-center gap-1 mb-1.5"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span>
+              Parada Atual em Andamento (#{activeStop.seq})
+            </span>
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-body-xs font-mono font-bold text-secondary">
+                  R$ {activeStop.expectedEarnings.toFixed(2)}
+                </span>
+              </div>
+              <h4 className="font-bold text-body-sm text-on-surface truncate">
+                {activeStop.clientName}
+              </h4>
+              <p className="text-body-xs text-on-surface-variant truncate mt-0.5 flex items-center gap-1">
+                <span className="material-symbols-outlined text-[14px] text-outline shrink-0">location_on</span>
+                <span>{activeStop.address}</span>
+              </p>
+            </div>
+
+            <div
+              style={{ height: '49px', width: '261px' }}
+              className="mt-2 flex items-center gap-2"
+            >
+              <a
+                href={`https://maps.google.com/?q=${encodeURIComponent(activeStop.address)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 py-1.5 px-3 rounded-lg bg-primary text-on-primary text-xs font-bold flex items-center justify-center gap-1 hover:brightness-110 shadow-sm"
+              >
+                <span className="material-symbols-outlined text-[15px]">directions</span>
+                <span>Abrir no GPS</span>
+              </a>
+
+              <button
+                onClick={() => onNavigate('driver-entregas')}
+                className="py-1.5 px-3 rounded-lg bg-surface-container-highest hover:bg-surface-variant text-on-surface text-xs font-bold flex items-center gap-1"
+              >
+                <span>Dar Baixa (POD)</span>
+                <span className="material-symbols-outlined text-[15px]">arrow_forward</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* METRIC STRIP */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="p-3 rounded-2xl bg-surface-container-high border border-outline-variant/15 flex flex-col justify-between">
+          <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
+            <span className="material-symbols-outlined text-[16px] text-secondary">pin_drop</span>
+            Progresso Geral
+          </span>
+          <div className="mt-1">
+            <span className="font-headline-md font-bold text-on-surface">{deliveredCount}</span>
+            <span className="text-body-sm text-on-surface-variant"> / {stops.length} entregas</span>
+          </div>
+          <div className="w-full bg-surface-container-highest h-1.5 rounded-full overflow-hidden mt-2">
+            <div
+              className="bg-secondary h-full rounded-full transition-all duration-500"
+              style={{ width: `${stops.length > 0 ? (deliveredCount / stops.length) * 100 : 0}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="p-3 rounded-2xl bg-surface-container-high border border-outline-variant/15 flex flex-col justify-between">
+          <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
+            <span className="material-symbols-outlined text-[16px] text-primary">navigation</span>
+            Distância Prevista
+          </span>
+          <div className="mt-1">
+            <span className="font-headline-md font-bold text-on-surface">{currentRoute.totalDistanceKm}</span>
+            <span className="text-body-sm text-on-surface-variant"> km</span>
+          </div>
+          {currentRoute.savedDistanceKm && currentRoute.savedDistanceKm > 0 ? (
+            <span className="text-[11px] font-bold text-secondary mt-1">
+              ✓ Economia de {currentRoute.savedDistanceKm} km
+            </span>
+          ) : (
+            <span className="text-[11px] text-on-surface-variant mt-1">Rota padrão</span>
+          )}
+        </div>
+
+        <div className="p-3 rounded-2xl bg-surface-container-high border border-outline-variant/15 flex flex-col justify-between">
+          <span className="text-label-sm text-on-surface-variant flex items-center gap-1">
+            <span className="material-symbols-outlined text-[16px] text-outline">schedule</span>
+            Tempo Estimado
+          </span>
+          <div className="mt-1">
+            <span className="font-headline-md font-bold text-on-surface">
+              {Math.floor(currentRoute.estimatedTimeMin / 60)}h {currentRoute.estimatedTimeMin % 60}m
+            </span>
+          </div>
+          <span className="text-[11px] text-on-surface-variant mt-1">
+            {pendingCount} paradas restantes
+          </span>
+        </div>
+
+        <div className="p-3 rounded-2xl bg-surface-container-high border border-secondary/30 flex flex-col justify-between">
+          <span className="text-label-sm text-secondary font-bold flex items-center gap-1">
+            <span className="material-symbols-outlined text-[16px]">verified</span>
+            Status da Rota
+          </span>
+          <div className="mt-1">
+            <span className="font-headline-md font-bold text-secondary">
+              {currentRoute.isOptimized ? 'Otimizada' : 'Sequencial'}
+            </span>
+          </div>
+          <span className="text-[11px] text-on-surface-variant mt-1">
+            {currentRoute.isOptimized ? 'Ordem inteligente' : 'Clique em otimizar'}
+          </span>
+        </div>
+      </div>
+
     </div>
   );
 };

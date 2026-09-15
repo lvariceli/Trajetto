@@ -268,13 +268,29 @@ Motorista some — o app fica exclusivamente do entregador.
 
 ## 7. Abas do app
 
+Cada frente do trabalho tem o seu próprio ícone na barra inferior — o motorista
+não precisa caçar o financeiro dentro da tela de rotas. São oito itens, então a
+barra rola na horizontal e traz a aba ativa para a área visível.
+
 | Aba | Tela | Conteúdo |
 |---|---|---|
-| Rotas | `DriverRoutesScreen` | rotas do dia, importação em lote, otimizador pré-saída, calculadora de rentabilidade, arquivo com busca universal |
-| Entregas | `DriverExecutionScreen` | progresso, próxima parada, navegação Waze/Maps, baixa com foto e assinatura, insucesso, finalização |
-| Financeiro | `DriverFinanceScreen` | resumo, despesas, recebimentos, fechamento com PIX e painel de eficiência |
+| Início | `DriverDashboardScreen` | progresso da jornada, próxima parada, dinheiro do dia, rotas abertas e o arquivo de rotas com busca e comprovantes |
+| Rotas | `DriverRoutesScreen` | cadastro enxuto (nome, ponto de partida, destinos), escolha da rota do dia, romaneio e transportadoras |
+| Trajeto | `DriverTrajectoryScreen` | sequência otimizada no topo, mapa com a parada atual e as próximas, métricas da rota |
+| Entregas | `DriverExecutionScreen` | próxima entrega em destaque, sequência, baixa com foto e assinatura; progresso e valores ao final |
+| Financeiro | `DriverFinanceScreen` | resumo, despesas, recebimentos e fechamento com PIX |
+| Eficiência | `DriverEfficiencyScreen` | cubagem e economia de km (Recharts) e calculadora de rentabilidade |
 | Veículo | `DriverVehicleCostScreen` | custo real por km, plano preventivo e histórico de manutenções |
-| Perfil | `DriverProfileScreen` | dados pessoais, veículo, consumo, chave PIX e transportadoras |
+| Perfil | `DriverProfileScreen` | dados pessoais, veículo, consumo e chave PIX |
 
-Trajeto (`driver-trajeto`) e Eficiência (`driver-eficiencia`) continuam
-existindo e são alcançadas de dentro da aba Rotas.
+### Ordem dentro das telas
+
+A ordem dos blocos não é estética, é operacional:
+
+- **Entregas** abre com a próxima parada logo abaixo do título — é o que o
+  motorista olha parado no semáforo. Progresso e quadro de valores ficam no fim,
+  porque são conferência, não ação.
+- **Trajeto** abre com a sequência otimizada numerada. As pendentes vêm
+  primeiro, na ordem em que devem ser feitas; as já entregues ficam em um bloco
+  no final, na ordem em que foram baixadas, servindo de histórico do dia.
+- **Início** resume a jornada e leva para as demais abas com um toque.

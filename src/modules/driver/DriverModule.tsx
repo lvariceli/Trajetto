@@ -19,6 +19,9 @@ import type { ActiveTab, AppMode } from '../../types';
 // Rotas e Entregas são as telas do dia a dia e entram no bundle principal. As
 // demais — que carregam Recharts e formulários longos — só são baixadas quando
 // o motorista abre a aba, poupando dados na primeira abertura em 4G.
+const DriverDashboardScreen = lazy(() =>
+  import('../../screens/DriverDashboardScreen').then((m) => ({ default: m.DriverDashboardScreen }))
+);
 const DriverTrajectoryScreen = lazy(() =>
   import('../../screens/DriverTrajectoryScreen').then((m) => ({ default: m.DriverTrajectoryScreen }))
 );
@@ -91,7 +94,10 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
 
   return (
     <Suspense fallback={<ScreenFallback />}>
-      {/* 1. Rotas: planejamento do dia, importação, rentabilidade e arquivo */}
+      {/* 1. Início: resumo do dia, rotas abertas e arquivo de comprovantes */}
+      {currentTab === 'driver-inicio' && <DriverDashboardScreen onNavigate={onNavigate} />}
+
+      {/* 2. Rotas: cadastro limpo (nome, partida, destinos) e escolha da rota */}
       {currentTab === 'driver-rotas' && (
         <DriverRoutesScreen
           onNavigate={onNavigate}
@@ -107,11 +113,10 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
           carriers={carriers}
           onUpdateCarriers={saveCarriers}
           profile={profile}
-          onOptimizeRoute={optimizeRoute}
         />
       )}
 
-      {/* 2. Trajeto: sequenciamento de paradas e mapa (acessível pelas Rotas) */}
+      {/* 3. Trajeto: roteirização, sequência otimizada e mapa */}
       {currentTab === 'driver-trajeto' && (
         <DriverTrajectoryScreen
           onNavigate={onNavigate}
@@ -119,10 +124,11 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
           onUpdateDriverRoutes={setRoutes}
           activeRouteId={currentRouteId}
           onSelectActiveRouteId={selectRoute}
+          onOptimizeRoute={optimizeRoute}
         />
       )}
 
-      {/* 3. Eficiência: cubagem, economia de km e pacing horário */}
+      {/* 5. Eficiência: cubagem, economia de km e pacing horário */}
       {currentTab === 'driver-eficiencia' && (
         <DriverEfficiencyScreen
           onNavigate={onNavigate}
@@ -142,7 +148,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
         />
       )}
 
-      {/* 5. Financeiro: despesas, recebimentos e fechamento PIX */}
+      {/* 6. Financeiro: despesas, recebimentos e fechamento PIX */}
       {currentTab === 'driver-financeiro' && (
         <DriverFinanceScreen
           onNavigate={onNavigate}
@@ -155,10 +161,10 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
         />
       )}
 
-      {/* 6. Custo operacional do veículo */}
+      {/* 7. Custo operacional do veículo */}
       {currentTab === 'driver-custos' && <DriverVehicleCostScreen onNavigate={onNavigate} />}
 
-      {/* 7. Perfil, veículo, PIX e transportadoras parceiras */}
+      {/* 8. Perfil, veículo, PIX e transportadoras parceiras */}
       {currentTab === 'driver-perfil' && (
         <DriverProfileScreen
           onNavigate={onNavigate}

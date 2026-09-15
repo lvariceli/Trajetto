@@ -205,38 +205,19 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
         </div>
       )}
 
-      {/* Header bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-surface-container-high border border-outline-variant/20 shadow-md">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-secondary animate-pulse"></span>
-            <h1 className="font-headline-lg text-headline-lg font-bold text-on-surface">
-              Execução de Entregas &amp; Comprovantes
-            </h1>
-          </div>
-          <p className="text-body-sm text-on-surface-variant mt-0.5">
-            {currentRoute?.name || 'Rota Ativa'} • {deliveredCount} de {stops.length} concluídas ({progressPercent}%)
-          </p>
-        </div>
-
+      {/* Título enxuto: a próxima entrega tem que aparecer logo abaixo dele.
+          Trajeto e Financeiro têm aba própria, então os atalhos saíram daqui. */}
+      <header className="px-1">
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => onNavigate('driver-rotas')}
-            className="px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-highest text-on-surface font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors"
-          >
-            <span className="material-symbols-outlined text-[18px]">alt_route</span>
-            <span>Ver Rota Completa</span>
-          </button>
-
-          <button
-            onClick={() => onNavigate('driver-financeiro')}
-            className="px-3.5 py-2 rounded-xl bg-secondary/15 hover:bg-secondary/25 text-secondary font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors"
-          >
-            <span className="material-symbols-outlined text-[18px]">payments</span>
-            <span>Meu Financeiro</span>
-          </button>
+          <span className="w-2.5 h-2.5 rounded-full bg-secondary animate-pulse shrink-0"></span>
+          <h1 className="font-headline-lg text-headline-lg font-bold text-on-surface">
+            Entregas do dia
+          </h1>
         </div>
-      </div>
+        <p className="text-body-sm text-on-surface-variant mt-0.5">
+          {currentRoute?.name || 'Rota ativa'}
+        </p>
+      </header>
 
       {/* Rota ainda não iniciada: o servidor só conta o tempo de jornada depois
           da partida, então a saída é um passo explícito. */}
@@ -393,17 +374,18 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
 
       {/* 2. SEQUÊNCIA DE ENTREGAS (LISTA COM FILTROS) */}
       <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 pb-2">
+        {/* Em 390px o título e os filtros não cabem lado a lado: empilhamos. */}
+        <div className="flex flex-col gap-2 border-b border-outline-variant/20 pb-2">
           <div className="flex items-center gap-2">
             <h2 className="font-headline-md font-bold text-on-surface">Sequência de Entregas</h2>
             <span className="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface text-[11px] font-bold">
               {stops.length} no total
             </span>
           </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-3 px-3">
             <button
               onClick={() => setFilter('pendentes')}
-              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+              className={`px-3 min-h-[40px] rounded-xl font-label-md text-label-md font-bold shrink-0 whitespace-nowrap transition-colors ${
                 filter === 'pendentes'
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
@@ -413,7 +395,7 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
             </button>
             <button
               onClick={() => setFilter('concluidos')}
-              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+              className={`px-3 min-h-[40px] rounded-xl font-label-md text-label-md font-bold shrink-0 whitespace-nowrap transition-colors ${
                 filter === 'concluidos'
                   ? 'bg-secondary text-on-secondary'
                   : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
@@ -423,7 +405,7 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
             </button>
             <button
               onClick={() => setFilter('insucessos')}
-              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+              className={`px-3 min-h-[40px] rounded-xl font-label-md text-label-md font-bold shrink-0 whitespace-nowrap transition-colors ${
                 filter === 'insucessos'
                   ? 'bg-error text-on-error'
                   : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
@@ -433,7 +415,7 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
             </button>
             <button
               onClick={() => setFilter('todos')}
-              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+              className={`px-3 min-h-[40px] rounded-xl font-label-md text-label-md font-bold shrink-0 whitespace-nowrap transition-colors ${
                 filter === 'todos'
                   ? 'bg-surface-container-highest text-on-surface'
                   : 'bg-surface-container text-on-surface-variant hover:text-on-surface'

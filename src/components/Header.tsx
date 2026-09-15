@@ -58,7 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Brand & Mode info */}
         <div className="flex items-center gap-space-xs min-w-0 flex-1">
           <button 
-            onClick={() => onNavigateTab(appMode === 'empresa' ? 'dashboard' : 'driver-rotas')}
+            onClick={() => onNavigateTab(appMode === 'empresa' ? 'dashboard' : 'driver-inicio')}
             className="flex items-center shrink-0 hover:opacity-90 transition-opacity focus:outline-none"
             title="Ir para a tela inicial"
           >
@@ -75,7 +75,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex flex-col min-w-0">
             <div className="flex items-center gap-1.5">
               <span 
-                onClick={() => onNavigateTab(appMode === 'empresa' ? 'dashboard' : 'driver-rotas')}
+                onClick={() => onNavigateTab(appMode === 'empresa' ? 'dashboard' : 'driver-inicio')}
                 className={`font-headline-lg text-headline-lg tracking-tight truncate cursor-pointer ${
                   appMode === 'motorista' ? 'text-secondary' : 'text-primary-fixed'
                 }`}

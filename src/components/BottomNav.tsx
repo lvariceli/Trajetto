@@ -9,28 +9,38 @@ interface BottomNavProps {
 
 export const BottomNav: React.FC<BottomNavProps> = ({ currentTab, onSelectTab, appMode = 'empresa' }) => {
   if (appMode === 'motorista') {
-    // As cinco frentes do dia do entregador. Alvo de toque de 56px de altura
-    // para acerto com o celular no suporte, em movimento e com luva.
+    // Cada frente do trabalho tem o seu próprio ícone: o motorista não deve
+    // precisar caçar o financeiro dentro da tela de rotas. São mais itens do
+    // que cabem em 390px, então a barra rola na horizontal e a aba ativa é
+    // trazida para a área visível automaticamente.
     const driverTabs: Array<{ tab: ActiveTab; icon: string; label: string; title: string }> = [
-      { tab: 'driver-rotas', icon: 'add_road', label: 'Rotas', title: 'Minhas rotas e planejamento' },
-      { tab: 'driver-entregas', icon: 'checklist', label: 'Entregas', title: 'Execução e baixa de entregas' },
-      { tab: 'driver-financeiro', icon: 'account_balance_wallet', label: 'Financeiro', title: 'Diária, despesas e fechamento' },
-      { tab: 'driver-custos', icon: 'build', label: 'Veículo', title: 'Custo operacional do veículo' },
+      { tab: 'driver-inicio', icon: 'space_dashboard', label: 'Início', title: 'Resumo do dia e histórico de rotas' },
+      { tab: 'driver-rotas', icon: 'add_road', label: 'Rotas', title: 'Cadastrar e escolher a rota do dia' },
+      { tab: 'driver-trajeto', icon: 'route', label: 'Trajeto', title: 'Roteirização, sequência otimizada e mapa' },
+      { tab: 'driver-entregas', icon: 'checklist', label: 'Entregas', title: 'Execução e baixa com comprovante' },
+      { tab: 'driver-financeiro', icon: 'payments', label: 'Financeiro', title: 'Diária, despesas e fechamento PIX' },
+      { tab: 'driver-eficiencia', icon: 'monitoring', label: 'Eficiência', title: 'Cubagem, economia de km e rentabilidade' },
+      { tab: 'driver-custos', icon: 'build', label: 'Veículo', title: 'Custo operacional e manutenção' },
       { tab: 'driver-perfil', icon: 'person', label: 'Perfil', title: 'Perfil, veículo e chave PIX' },
     ];
 
     return (
       <nav className="fixed bottom-0 inset-x-0 z-40 pb-safe bg-surface-container-low/95 backdrop-blur-xl shadow-[0_-8px_30px_rgba(0,0,0,0.5)] border-t border-secondary/20">
-        <div className="flex justify-between items-stretch gap-1 px-2 max-w-xl mx-auto">
+        <div className="flex items-stretch gap-1 px-2 max-w-3xl mx-auto overflow-x-auto no-scrollbar scroll-smooth">
           {driverTabs.map(({ tab, icon, label, title }) => {
             const isActive = currentTab === tab;
             return (
               <button
                 key={tab}
+                ref={(node) => {
+                  if (isActive && node) {
+                    node.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+                  }
+                }}
                 onClick={() => onSelectTab(tab)}
                 aria-current={isActive ? 'page' : undefined}
                 title={title}
-                className={`flex-1 flex flex-col items-center justify-center gap-0.5 min-w-[56px] min-h-[56px] py-2 rounded-2xl transition-all active:scale-95 ${
+                className={`flex flex-col items-center justify-center gap-0.5 shrink-0 min-w-[64px] min-h-[56px] px-1 py-2 rounded-2xl transition-all active:scale-95 ${
                   isActive
                     ? 'text-secondary font-bold bg-secondary/10'
                     : 'text-on-surface-variant hover:text-on-surface'
