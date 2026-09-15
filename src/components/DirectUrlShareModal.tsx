@@ -16,10 +16,10 @@ export const DirectUrlShareModal: React.FC<DirectUrlShareModalProps> = ({
 
   if (!isOpen) return null;
 
-  const baseUrl = window.location.origin + window.location.pathname;
-  const driverStandaloneUrl = `${baseUrl}?mode=motorista&standalone=true`;
-  const driverDirectUrl = `${baseUrl}?mode=motorista`;
-  const empresaDirectUrl = `${baseUrl}?mode=empresa`;
+  const cleanBaseUrl = window.location.origin;
+  const driverHashUrl = `${cleanBaseUrl}/#motorista`;
+  const driverQueryUrl = `${cleanBaseUrl}/?mode=motorista`;
+  const empresaQueryUrl = `${cleanBaseUrl}/?mode=empresa`;
 
   const copyToClipboard = async (text: string, label: string) => {
     try {
@@ -79,11 +79,11 @@ export const DirectUrlShareModal: React.FC<DirectUrlShareModalProps> = ({
               <input
                 type="text"
                 readOnly
-                value={driverStandaloneUrl}
+                value={driverHashUrl}
                 className="w-full text-xs font-mono bg-surface-container-highest text-on-surface px-2.5 py-2 rounded-lg border border-outline-variant/25 focus:outline-none select-all"
               />
               <button
-                onClick={() => copyToClipboard(driverStandaloneUrl, 'standalone')}
+                onClick={() => copyToClipboard(driverHashUrl, 'standalone')}
                 className="px-3 py-2 rounded-lg bg-secondary text-on-secondary text-xs font-bold shrink-0 flex items-center gap-1 shadow-sm hover:brightness-105 active:scale-95"
               >
                 <span className="material-symbols-outlined text-[16px]">
@@ -92,7 +92,7 @@ export const DirectUrlShareModal: React.FC<DirectUrlShareModalProps> = ({
                 <span>{copied === 'standalone' ? 'Copiado!' : 'Copiar'}</span>
               </button>
               <a
-                href={driverStandaloneUrl}
+                href={driverHashUrl}
                 target="_blank"
                 rel="noreferrer"
                 className="p-2 rounded-lg bg-surface-container-highest hover:bg-surface-variant text-on-surface text-xs shrink-0 flex items-center justify-center"
@@ -108,18 +108,18 @@ export const DirectUrlShareModal: React.FC<DirectUrlShareModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="font-semibold text-on-surface text-body-xs flex items-center gap-1">
                 <span className="material-symbols-outlined text-[16px] text-on-surface-variant">link</span>
-                Link Rápido Motorista (com alternador de visão)
+                Link Query Motorista (?mode=motorista)
               </span>
             </div>
             <div className="flex items-center gap-2">
               <input
                 type="text"
                 readOnly
-                value={driverDirectUrl}
+                value={driverQueryUrl}
                 className="w-full text-xs font-mono bg-surface-container-highest text-on-surface px-2.5 py-1.5 rounded-lg border border-outline-variant/25 focus:outline-none select-all"
               />
               <button
-                onClick={() => copyToClipboard(driverDirectUrl, 'direct')}
+                onClick={() => copyToClipboard(driverQueryUrl, 'direct')}
                 className="px-2.5 py-1.5 rounded-lg bg-surface-container-highest hover:bg-surface-variant text-on-surface text-xs font-semibold shrink-0 flex items-center gap-1"
               >
                 <span className="material-symbols-outlined text-[16px]">
@@ -142,11 +142,11 @@ export const DirectUrlShareModal: React.FC<DirectUrlShareModalProps> = ({
               <input
                 type="text"
                 readOnly
-                value={empresaDirectUrl}
+                value={empresaQueryUrl}
                 className="w-full text-xs font-mono bg-surface-container-highest text-on-surface px-2.5 py-1.5 rounded-lg border border-outline-variant/25 focus:outline-none select-all"
               />
               <button
-                onClick={() => copyToClipboard(empresaDirectUrl, 'empresa')}
+                onClick={() => copyToClipboard(empresaQueryUrl, 'empresa')}
                 className="px-2.5 py-1.5 rounded-lg bg-surface-container-highest hover:bg-surface-variant text-on-surface text-xs font-semibold shrink-0 flex items-center gap-1"
               >
                 <span className="material-symbols-outlined text-[16px]">

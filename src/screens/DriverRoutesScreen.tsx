@@ -121,25 +121,73 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  // Clean Destinations Input in New Route Form
+  const [newRouteDestinationsText, setNewRouteDestinationsText] = useState('');
+
+  // Handle Create Route (Clean Form: Nome, Partida e Destinos)
   const handleCreateRoute = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRouteTitle.trim()) {
-      showToast('Por favor, informe um nome para a rota.');
+      showToast('Por favor, informe o Nome da Rota.');
+      return;
+    }
+    if (!newRouteOrigin.trim()) {
+      showToast('Por favor, informe o Local de Partida.');
       return;
     }
 
     const selectedCarrier = carriers.find((c) => c.id === newRouteCarrierId);
 
+    // Parse destinations line by line
+    const rawLines = newRouteDestinationsText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    const initialStops: DriverDeliveryStop[] = rawLines.map((line, idx) => {
+      // Split if line has client name separated by dash or comma
+      let client = `Cliente ${idx + 1}`;
+      let addr = line;
+      if (line.includes(' - ')) {
+        const parts = line.split(' - ');
+        client = parts[0].trim();
+        addr = parts.slice(1).join(' - ').trim();
+      } else if (line.includes(';')) {
+        const parts = line.split(';');
+        client = parts[0].trim();
+        addr = parts.slice(1).join(';').trim();
+      }
+
+      return {
+        id: `stop-${Date.now()}-${idx}`,
+        seq: idx + 1,
+        clientName: client,
+        address: addr,
+        phone: '(11) 99999-0000',
+        orderNumber: `PED-${Math.floor(1000 + Math.random() * 9000)}`,
+        packagesCount: 1,
+        weightKg: 5,
+        window: 'Comercial',
+        expectedEarnings: Number(newRouteFixedFee) || (selectedCarrier?.ratePerDelivery ?? 15.0),
+        carrierId: selectedCarrier?.id,
+        carrierName: selectedCarrier?.name || 'Transportadora',
+        status: idx === 0 ? 'em_transito' : 'pendente',
+      };
+    });
+
+    const calculatedKm = Math.max(15, Math.round(initialStops.length * 6.5 + 10));
+    const calculatedMin = Math.max(30, Math.round(initialStops.length * 20 + 25));
+
     const newRoute: DriverCustomRoute = {
       id: `d-route-${Date.now()}`,
-      name: newRouteTitle,
+      name: newRouteTitle.trim(),
       date: 'Hoje',
-      originAddress: newRouteOrigin,
+      originAddress: newRouteOrigin.trim(),
       vehicleType: newRouteVehicle,
       status: 'planejando',
-      stops: [],
-      totalDistanceKm: 0,
-      estimatedTimeMin: 0,
+      stops: initialStops,
+      totalDistanceKm: calculatedKm,
+      estimatedTimeMin: calculatedMin,
       dailyBaseEarnings: Number(newRouteBaseDaily) || 0,
       fixedFeePerDelivery: Number(newRouteFixedFee) || (selectedCarrier?.ratePerDelivery ?? 15.0),
       carrierId: selectedCarrier?.id,
@@ -149,13 +197,20 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
       vehicleKmPerLiter: Number(newRouteKmPerLiter) || 9.5,
       estimatedOtherCosts: Number(newRouteOtherCosts) || 0,
       source: 'propria',
+      isOptimized: false,
     };
 
     onUpdateDriverRoutes([newRoute, ...driverRoutes]);
     handleSelectRoute(newRoute.id);
     setShowNewRouteModal(false);
     setNewRouteTitle('');
-    showToast(`Rota "${newRoute.name}" criada com sucesso! Adicione as encomendas do dia.`);
+    setNewRouteDestinationsText('');
+    showToast(`Rota "${newRoute.name}" cadastrada com ${initialStops.length} destinos!`);
+    
+    // Auto-navigate to trajectory/roteirização
+    if (initialStops.length > 0) {
+      setTimeout(() => onNavigate('driver-trajeto'), 400);
+    }
   };
 
   const handleAddStop = (e: React.FormEvent) => {
@@ -622,12 +677,21 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
             {/* Action buttons */}
             <div className="flex items-center gap-2 flex-wrap">
               <button
+                onClick={() => onNavigate('driver-trajeto')}
+                className="px-3.5 py-2 rounded-xl bg-secondary text-on-secondary font-label-md font-bold flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all text-body-sm shadow-md"
+                title="Ver Roteirização Otimizada e Mapa do Trajeto"
+              >
+                <span className="material-symbols-outlined text-[18px]">timeline</span>
+                <span>Roteirização de Trajeto</span>
+              </button>
+
+              <button
                 onClick={handleOptimizeRoute}
                 className="px-3 py-2 rounded-xl bg-primary-container text-on-primary-container font-label-md font-bold flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all text-body-sm"
                 title="Reorganizar paradas na sequência de menor percurso"
               >
                 <span className="material-symbols-outlined text-[18px]">auto_fix_high</span>
-                <span>Otimizar Rota</span>
+                <span>Otimizar</span>
               </button>
 
               <button
@@ -643,10 +707,10 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
 
               <button
                 onClick={() => onNavigate('driver-entregas')}
-                className="px-4 py-2 rounded-xl bg-secondary text-on-secondary font-label-md font-bold flex items-center gap-1.5 hover:brightness-105 active:scale-95 transition-all text-body-sm shadow-md"
+                className="px-4 py-2 rounded-xl bg-surface-container-highest hover:bg-surface-container text-on-surface font-label-md font-bold flex items-center gap-1.5 active:scale-95 transition-all text-body-sm border border-outline-variant/30"
               >
-                <span className="material-symbols-outlined text-[18px]">navigation</span>
-                <span>Iniciar Navegação</span>
+                <span className="material-symbols-outlined text-[18px] text-secondary">checklist</span>
+                <span>Baixa de Entregas</span>
               </button>
             </div>
           </div>
@@ -899,113 +963,93 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
             </div>
 
             <form onSubmit={handleCreateRoute} className="flex flex-col gap-3.5">
+              {/* Campo 1: Nome da Rota */}
               <div>
-                <label className="text-label-sm font-semibold text-on-surface block mb-1">
-                  Transportadora Parceira
-                </label>
-                <select
-                  value={newRouteCarrierId}
-                  onChange={(e) => {
-                    const cId = e.target.value;
-                    setNewRouteCarrierId(cId);
-                    const selected = carriers.find((c) => c.id === cId);
-                    if (selected) {
-                      setNewRouteFixedFee(selected.ratePerDelivery);
-                      setNewRouteBaseDaily(selected.dailyBaseFee);
-                      if (selected.hubAddress) {
-                        setNewRouteOrigin(selected.hubAddress);
-                      }
-                      if (!newRouteTitle) {
-                        setNewRouteTitle(`Rota ${selected.name} - ${new Date().toLocaleDateString('pt-BR')}`);
-                      }
-                    }
-                  }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface font-semibold focus:outline-none focus:border-secondary text-body-sm"
-                >
-                  {carriers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} (R$ {c.ratePerDelivery.toFixed(2)}/entrega {c.dailyBaseFee > 0 ? `+ R$ ${c.dailyBaseFee.toFixed(2)} diária` : ''})
-                    </option>
-                  ))}
-                  <option value="multi">Carga Mista / Várias Transportadoras</option>
-                </select>
-                <span className="text-[11px] text-on-surface-variant block mt-1">
-                  Preenche automaticamente a diária, valor por entrega e endereço do CD/Galpão de coleta.
-                </span>
-              </div>
-
-              <div>
-                <label className="text-label-sm font-semibold text-on-surface block mb-1">
-                  Nome / Identificação da Rota *
+                <label className="text-label-sm font-bold text-on-surface block mb-1">
+                  Nome da Rota *
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Rota Mercado Envios Lapa & Perdizes"
+                  placeholder="Ex: Rota Mercado Livre - Zona Oeste"
                   value={newRouteTitle}
                   onChange={(e) => setNewRouteTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary font-medium"
                 />
               </div>
 
+              {/* Campo 2: Local de Partida */}
               <div>
-                <label className="text-label-sm font-semibold text-on-surface block mb-1">
-                  Ponto de Partida / Origem
+                <label className="text-label-sm font-bold text-on-surface block mb-1 flex items-center justify-between">
+                  <span>Local de Partida (Origem) *</span>
+                  <span className="text-[11px] text-secondary font-normal">CD / Garagem</span>
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Rua Clélia, 120 - Lapa, São Paulo"
+                  placeholder="Ex: CD Lapa - Rua Clélia, 120 - São Paulo"
                   value={newRouteOrigin}
                   onChange={(e) => setNewRouteOrigin(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary font-medium"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-label-sm font-semibold text-on-surface block mb-1">
-                    Tipo de Veículo
-                  </label>
-                  <select
-                    value={newRouteVehicle}
-                    onChange={(e) => setNewRouteVehicle(e.target.value as any)}
-                    className="w-full px-3 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary text-body-sm"
-                  >
-                    <option value="moto">Moto Express</option>
-                    <option value="carro">Carro / Fiorino</option>
-                    <option value="van">Van Furgão</option>
-                    <option value="vuc">VUC 3/4</option>
-                    <option value="caminhao">Caminhão Toco</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-label-sm font-semibold text-on-surface block mb-1">
-                    Diária Base (R$)
-                  </label>
-                  <input
-                    type="number"
-                    step="5"
-                    min="0"
-                    value={newRouteBaseDaily}
-                    onChange={(e) => setNewRouteBaseDaily(Number(e.target.value))}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary"
-                  />
-                </div>
+              {/* Campo 3: Destinos / Paradas */}
+              <div>
+                <label className="text-label-sm font-bold text-on-surface block mb-1 flex items-center justify-between">
+                  <span>Destinos / Entregas *</span>
+                  <span className="text-[11px] text-on-surface-variant font-normal">1 endereço por linha</span>
+                </label>
+                <textarea
+                  rows={4}
+                  placeholder={`Cole ou digite os destinos da rota:
+Rua Augusta, 1500 - Consolação, São Paulo
+Av. Paulista, 1000 - Bela Vista, São Paulo
+Rua Teodoro Sampaio, 800 - Pinheiros, São Paulo`}
+                  value={newRouteDestinationsText}
+                  onChange={(e) => setNewRouteDestinationsText(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface focus:outline-none focus:border-secondary font-mono text-xs leading-relaxed"
+                />
+                <span className="text-[11px] text-on-surface-variant block mt-1">
+                  💡 Você pode colar múltiplos endereços do WhatsApp ou romaneio. Ao criar, você já pode conferir a rota traçada no mapa!
+                </span>
               </div>
 
-              {/* Parametrização Financeira da Rota */}
-              <div className="p-3 rounded-xl bg-surface-container/60 border border-secondary/30 flex flex-col gap-2.5">
-                <span className="text-[12px] font-bold text-secondary flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[16px]">paid</span>
-                  Ganhos &amp; Custos Operacionais Desta Rota
-                </span>
-
+              {/* Configurações Adicionais (Transportadora & Veículo) */}
+              <div className="pt-2 border-t border-outline-variant/15 flex flex-col gap-2">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-semibold text-secondary block mb-0.5">
-                      Valor por Entrega (R$) *
+                    <label className="text-[11px] font-semibold text-on-surface block mb-0.5">
+                      Transportadora
+                    </label>
+                    <select
+                      value={newRouteCarrierId}
+                      onChange={(e) => {
+                        const cId = e.target.value;
+                        setNewRouteCarrierId(cId);
+                        const selected = carriers.find((c) => c.id === cId);
+                        if (selected) {
+                          setNewRouteFixedFee(selected.ratePerDelivery);
+                          setNewRouteBaseDaily(selected.dailyBaseFee);
+                          if (selected.hubAddress && !newRouteOrigin) {
+                            setNewRouteOrigin(selected.hubAddress);
+                          }
+                        }
+                      }}
+                      className="w-full px-2.5 py-2 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface text-xs focus:outline-none focus:border-secondary font-medium"
+                    >
+                      {carriers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                      <option value="multi">Particular / Outra</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-on-surface block mb-0.5">
+                      Valor por Entrega (R$)
                     </label>
                     <input
                       type="number"
@@ -1013,51 +1057,7 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
                       min="0"
                       value={newRouteFixedFee}
                       onChange={(e) => setNewRouteFixedFee(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-surface-container border border-secondary/40 text-secondary font-bold focus:outline-none focus:ring-1 focus:ring-secondary text-body-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-on-surface block mb-0.5">
-                      Pedágios Previstos (R$)
-                    </label>
-                    <input
-                      type="number"
-                      step="1"
-                      min="0"
-                      value={newRouteTolls}
-                      onChange={(e) => setNewRouteTolls(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface font-medium focus:outline-none focus:border-secondary text-body-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[11px] font-semibold text-on-surface block mb-0.5">
-                      Consumo (km/L)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min="1"
-                      value={newRouteKmPerLiter}
-                      onChange={(e) => setNewRouteKmPerLiter(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface font-medium focus:outline-none focus:border-secondary text-body-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-on-surface block mb-0.5">
-                      Combustível (R$/L)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.05"
-                      min="1"
-                      value={newRouteFuelPrice}
-                      onChange={(e) => setNewRouteFuelPrice(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface font-medium focus:outline-none focus:border-secondary text-body-sm"
+                      className="w-full px-2.5 py-2 rounded-xl bg-surface-container border border-outline-variant/30 text-secondary font-bold text-xs focus:outline-none"
                     />
                   </div>
                 </div>

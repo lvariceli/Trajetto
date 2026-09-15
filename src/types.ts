@@ -10,8 +10,10 @@ export type ActiveTab =
   | 'motoristas-custos'
   // Abas da Visão Motorista
   | 'driver-rotas'
+  | 'driver-trajeto'
   | 'driver-entregas'
   | 'driver-financeiro'
+  | 'driver-eficiencia'
   | 'driver-perfil';
 
 export interface DriverPartnerCarrier {

@@ -273,76 +273,7 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
         </div>
       </div>
 
-      {/* Progress Bar */}
-      <div className="p-3.5 rounded-2xl bg-surface-container border border-outline-variant/15 flex flex-col gap-2">
-        <div className="flex items-center justify-between text-label-sm font-semibold">
-          <span className="text-on-surface">Progresso da Rota do Dia</span>
-          <span className="text-secondary font-bold">{deliveredCount} entregues • {issueCount} insucessos • {stops.length - deliveredCount - issueCount} pendentes</span>
-        </div>
-        <div className="w-full h-2.5 rounded-full bg-surface-container-highest overflow-hidden flex">
-          <div
-            className="bg-secondary h-full transition-all duration-500 rounded-full"
-            style={{ width: `${progressPercent}%` }}
-          ></div>
-        </div>
-      </div>
-
-      {/* Live Route Financial Tracker */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-2xl bg-surface-container-high border border-secondary/30 shadow-sm">
-        <div className="flex flex-col">
-          <span className="text-[11px] text-on-surface-variant font-semibold flex items-center gap-1">
-            <span className="material-symbols-outlined text-[14px] text-secondary">check_circle</span>
-            Realizado ({deliveredCount} entregas)
-          </span>
-          <span className="text-body-md font-extrabold text-secondary mt-0.5">
-            R$ {realizedDeliveriesGross.toFixed(2)}
-          </span>
-          <span className="text-[10px] text-on-surface-variant">
-            R$ {fixedFee.toFixed(2)}/entrega
-          </span>
-        </div>
-
-        <div className="flex flex-col">
-          <span className="text-[11px] text-on-surface-variant font-semibold flex items-center gap-1">
-            <span className="material-symbols-outlined text-[14px] text-primary">local_shipping</span>
-            Bruto Total Previsto
-          </span>
-          <span className="text-body-md font-bold text-on-surface mt-0.5">
-            R$ {totalGrossEstimated.toFixed(2)}
-          </span>
-          <span className="text-[10px] text-on-surface-variant">
-            {stops.length} paradas {currentRoute?.dailyBaseEarnings ? `+ diária` : ''}
-          </span>
-        </div>
-
-        <div className="flex flex-col">
-          <span className="text-[11px] text-error font-semibold flex items-center gap-1">
-            <span className="material-symbols-outlined text-[14px]">local_gas_station</span>
-            Custos Est. (Comb.+Ped.)
-          </span>
-          <span className="text-body-md font-bold text-error mt-0.5">
-            - R$ {totalCostsEstimated.toFixed(2)}
-          </span>
-          <span className="text-[10px] text-on-surface-variant">
-            {currentRoute?.totalDistanceKm || 0} km estimados
-          </span>
-        </div>
-
-        <div className="flex flex-col bg-secondary/10 p-2 rounded-xl border border-secondary/20">
-          <span className="text-[11px] text-secondary font-bold flex items-center gap-1">
-            <span className="material-symbols-outlined text-[14px]">wallet</span>
-            Líquido Real no Bolso
-          </span>
-          <span className="text-body-md font-black text-secondary mt-0.5">
-            R$ {netEstimatedEarnings.toFixed(2)}
-          </span>
-          <span className="text-[10px] text-secondary/80 font-bold">
-            {totalGrossEstimated > 0 ? `${Math.round((netEstimatedEarnings / totalGrossEstimated) * 100)}% de margem` : ''}
-          </span>
-        </div>
-      </div>
-
-      {/* CURRENT ACTIVE STOP CARD (Driver Focus Card) */}
+      {/* 1. CURRENT ACTIVE STOP CARD (DRIVER FOCUS CARD - NEXT DELIVERY FIRST) */}
       {currentStop ? (
         <div className="p-5 rounded-3xl bg-gradient-to-br from-primary-container/30 via-surface-container-high to-surface-container-high border-2 border-primary/40 shadow-xl flex flex-col gap-4 relative overflow-hidden">
           <div className="absolute top-0 right-0 px-4 py-1.5 bg-primary text-on-primary font-bold text-[12px] rounded-bl-2xl uppercase tracking-wider flex items-center gap-1">
@@ -473,148 +404,225 @@ export const DriverExecutionScreen: React.FC<DriverExecutionScreenProps> = ({
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 pb-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setFilter('pendentes')}
-            className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
-              filter === 'pendentes'
-                ? 'bg-primary text-on-primary'
-                : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            Pendentes ({stops.length - deliveredCount - issueCount})
-          </button>
-          <button
-            onClick={() => setFilter('concluidos')}
-            className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
-              filter === 'concluidos'
-                ? 'bg-secondary text-on-secondary'
-                : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            Entregues ({deliveredCount})
-          </button>
-          <button
-            onClick={() => setFilter('insucessos')}
-            className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
-              filter === 'insucessos'
-                ? 'bg-error text-on-error'
-                : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            Insucessos ({issueCount})
-          </button>
-          <button
-            onClick={() => setFilter('todos')}
-            className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
-              filter === 'todos'
-                ? 'bg-surface-container-highest text-on-surface'
-                : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            Todas ({stops.length})
-          </button>
+      {/* 2. SEQUÊNCIA DE ENTREGAS (LISTA COM FILTROS) */}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 border-b border-outline-variant/20 pb-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-headline-md font-bold text-on-surface">Sequência de Entregas</h2>
+            <span className="px-2 py-0.5 rounded-full bg-surface-container-highest text-on-surface text-[11px] font-bold">
+              {stops.length} no total
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              onClick={() => setFilter('pendentes')}
+              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+                filter === 'pendentes'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Pendentes ({stops.length - deliveredCount - issueCount})
+            </button>
+            <button
+              onClick={() => setFilter('concluidos')}
+              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+                filter === 'concluidos'
+                  ? 'bg-secondary text-on-secondary'
+                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Entregues ({deliveredCount})
+            </button>
+            <button
+              onClick={() => setFilter('insucessos')}
+              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+                filter === 'insucessos'
+                  ? 'bg-error text-on-error'
+                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Insucessos ({issueCount})
+            </button>
+            <button
+              onClick={() => setFilter('todos')}
+              className={`px-3 py-1.5 rounded-xl font-label-md text-label-md font-bold transition-colors ${
+                filter === 'todos'
+                  ? 'bg-surface-container-highest text-on-surface'
+                  : 'bg-surface-container text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              Todas ({stops.length})
+            </button>
+          </div>
+        </div>
+
+        {/* List of stops in filter */}
+        <div className="flex flex-col gap-2.5">
+          {filteredStops.map((stop) => (
+            <div
+              key={stop.id}
+              className={`p-3.5 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                stop.status === 'entregue'
+                  ? 'bg-surface-container-low/60 border-outline-variant/10 opacity-80'
+                  : stop.status === 'insucesso'
+                  ? 'bg-error/5 border-error/25'
+                  : stop.status === 'em_transito'
+                  ? 'bg-primary-container/20 border-primary/30'
+                  : 'bg-surface-container-high border-outline-variant/15'
+              }`}
+            >
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-label-md shrink-0 ${
+                  stop.status === 'entregue'
+                    ? 'bg-secondary text-on-secondary'
+                    : stop.status === 'insucesso'
+                    ? 'bg-error text-on-error'
+                    : 'bg-surface-container-highest text-on-surface'
+                }`}>
+                  {stop.status === 'entregue' ? (
+                    <span className="material-symbols-outlined text-[18px]">check</span>
+                  ) : stop.status === 'insucesso' ? (
+                    <span className="material-symbols-outlined text-[18px]">close</span>
+                  ) : (
+                    stop.seq
+                  )}
+                </div>
+
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-label-lg font-bold text-on-surface truncate">{stop.clientName}</span>
+                    <span className="text-[11px] font-mono text-outline">{stop.orderNumber}</span>
+                    {stop.status === 'entregue' && (
+                      <span className="text-[11px] font-bold text-secondary">
+                        Entregue às {stop.completedAt} ({stop.receiverName})
+                      </span>
+                    )}
+                    {stop.status === 'insucesso' && (
+                      <span className="text-[11px] font-bold text-error">
+                        {stop.failureReason}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-body-sm text-on-surface-variant truncate mt-0.5">{stop.address}</p>
+                </div>
+              </div>
+
+              {/* Quick Actions */}
+              <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
+                {stop.status === 'entregue' && (
+                  <button
+                    onClick={() => setViewProofStop(stop)}
+                    className="px-2.5 py-1.5 rounded-xl bg-secondary/15 hover:bg-secondary/25 text-secondary font-label-md font-bold text-[12px] flex items-center gap-1 transition-colors"
+                    title="Ver Comprovante Digital de Entrega"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">verified</span>
+                    <span>Comprovante</span>
+                  </button>
+                )}
+
+                {stop.status !== 'entregue' && (
+                  <button
+                    onClick={() => openConfirmDelivery(stop)}
+                    className="px-3 py-1.5 rounded-xl bg-secondary text-on-secondary font-label-md font-bold text-[13px] flex items-center gap-1 shadow-sm hover:brightness-105"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">check</span>
+                    <span>Baixar</span>
+                  </button>
+                )}
+
+                <a
+                  href={`https://maps.google.com/?q=${encodeURIComponent(stop.address)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-1.5 rounded-xl bg-surface-container text-primary-fixed hover:bg-surface-container-highest transition-colors"
+                  title="Google Maps"
+                >
+                  <span className="material-symbols-outlined text-[18px]">directions</span>
+                </a>
+
+                <a
+                  href={`https://wa.me/55${stop.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá ${stop.clientName}, sou o entregador do seu pedido.`)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="p-1.5 rounded-xl bg-secondary/15 text-secondary hover:bg-secondary/25 transition-colors"
+                  title="WhatsApp"
+                >
+                  <span className="material-symbols-outlined text-[18px]">chat</span>
+                </a>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
 
-      {/* List of stops in filter */}
-      <div className="flex flex-col gap-2.5">
-        {filteredStops.map((stop) => (
+      {/* 3. PROCESSO E PROGRESSO NO FINAL */}
+      <div className="p-3.5 rounded-2xl bg-surface-container border border-outline-variant/15 flex flex-col gap-2 mt-2">
+        <div className="flex items-center justify-between text-label-sm font-semibold">
+          <span className="text-on-surface">Progresso da Rota do Dia</span>
+          <span className="text-secondary font-bold">{deliveredCount} entregues • {issueCount} insucessos • {stops.length - deliveredCount - issueCount} pendentes</span>
+        </div>
+        <div className="w-full h-2.5 rounded-full bg-surface-container-highest overflow-hidden flex">
           <div
-            key={stop.id}
-            className={`p-3.5 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-              stop.status === 'entregue'
-                ? 'bg-surface-container-low/60 border-outline-variant/10 opacity-80'
-                : stop.status === 'insucesso'
-                ? 'bg-error/5 border-error/25'
-                : stop.status === 'em_transito'
-                ? 'bg-primary-container/20 border-primary/30'
-                : 'bg-surface-container-high border-outline-variant/15'
-            }`}
-          >
-            <div className="flex items-start gap-3 min-w-0 flex-1">
-              <div className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-label-md shrink-0 ${
-                stop.status === 'entregue'
-                  ? 'bg-secondary text-on-secondary'
-                  : stop.status === 'insucesso'
-                  ? 'bg-error text-on-error'
-                  : 'bg-surface-container-highest text-on-surface'
-              }`}>
-                {stop.status === 'entregue' ? (
-                  <span className="material-symbols-outlined text-[18px]">check</span>
-                ) : stop.status === 'insucesso' ? (
-                  <span className="material-symbols-outlined text-[18px]">close</span>
-                ) : (
-                  stop.seq
-                )}
-              </div>
+            className="bg-secondary h-full transition-all duration-500 rounded-full"
+            style={{ width: `${progressPercent}%` }}
+          ></div>
+        </div>
+      </div>
 
-              <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-label-lg font-bold text-on-surface truncate">{stop.clientName}</span>
-                  <span className="text-[11px] font-mono text-outline">{stop.orderNumber}</span>
-                  {stop.status === 'entregue' && (
-                    <span className="text-[11px] font-bold text-secondary">
-                      Entregue às {stop.completedAt} ({stop.receiverName})
-                    </span>
-                  )}
-                  {stop.status === 'insucesso' && (
-                    <span className="text-[11px] font-bold text-error">
-                      {stop.failureReason}
-                    </span>
-                  )}
-                </div>
-                <p className="text-body-sm text-on-surface-variant truncate mt-0.5">{stop.address}</p>
-              </div>
-            </div>
+      {/* 4. QUADRO DE VALORES E GANHOS NO FINAL */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3.5 rounded-2xl bg-surface-container-high border border-secondary/30 shadow-sm">
+        <div className="flex flex-col">
+          <span className="text-[11px] text-on-surface-variant font-semibold flex items-center gap-1">
+            <span className="material-symbols-outlined text-[14px] text-secondary">check_circle</span>
+            Realizado ({deliveredCount} entregas)
+          </span>
+          <span className="text-body-md font-extrabold text-secondary mt-0.5">
+            R$ {realizedDeliveriesGross.toFixed(2)}
+          </span>
+          <span className="text-[10px] text-on-surface-variant">
+            R$ {fixedFee.toFixed(2)}/entrega
+          </span>
+        </div>
 
-            {/* Quick Actions */}
-            <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-              {stop.status === 'entregue' && (
-                <button
-                  onClick={() => setViewProofStop(stop)}
-                  className="px-2.5 py-1.5 rounded-xl bg-secondary/15 hover:bg-secondary/25 text-secondary font-label-md font-bold text-[12px] flex items-center gap-1 transition-colors"
-                  title="Ver Comprovante Digital de Entrega"
-                >
-                  <span className="material-symbols-outlined text-[16px]">verified</span>
-                  <span>Comprovante</span>
-                </button>
-              )}
+        <div className="flex flex-col">
+          <span className="text-[11px] text-on-surface-variant font-semibold flex items-center gap-1">
+            <span className="material-symbols-outlined text-[14px] text-primary">local_shipping</span>
+            Bruto Total Previsto
+          </span>
+          <span className="text-body-md font-bold text-on-surface mt-0.5">
+            R$ {totalGrossEstimated.toFixed(2)}
+          </span>
+          <span className="text-[10px] text-on-surface-variant">
+            {stops.length} paradas {currentRoute?.dailyBaseEarnings ? `+ diária` : ''}
+          </span>
+        </div>
 
-              {stop.status !== 'entregue' && (
-                <button
-                  onClick={() => openConfirmDelivery(stop)}
-                  className="px-3 py-1.5 rounded-xl bg-secondary text-on-secondary font-label-md font-bold text-[13px] flex items-center gap-1 shadow-sm hover:brightness-105"
-                >
-                  <span className="material-symbols-outlined text-[16px]">check</span>
-                  <span>Baixar</span>
-                </button>
-              )}
+        <div className="flex flex-col">
+          <span className="text-[11px] text-error font-semibold flex items-center gap-1">
+            <span className="material-symbols-outlined text-[14px]">local_gas_station</span>
+            Custos Est. (Comb.+Ped.)
+          </span>
+          <span className="text-body-md font-bold text-error mt-0.5">
+            - R$ {totalCostsEstimated.toFixed(2)}
+          </span>
+          <span className="text-[10px] text-on-surface-variant">
+            {currentRoute?.totalDistanceKm || 0} km estimados
+          </span>
+        </div>
 
-              <a
-                href={`https://maps.google.com/?q=${encodeURIComponent(stop.address)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-1.5 rounded-xl bg-surface-container text-primary-fixed hover:bg-surface-container-highest transition-colors"
-                title="Google Maps"
-              >
-                <span className="material-symbols-outlined text-[18px]">directions</span>
-              </a>
-
-              <a
-                href={`https://wa.me/55${stop.phone.replace(/\D/g, '')}?text=${encodeURIComponent(`Olá ${stop.clientName}, sou o entregador do seu pedido.`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-1.5 rounded-xl bg-secondary/15 text-secondary hover:bg-secondary/25 transition-colors"
-                title="WhatsApp"
-              >
-                <span className="material-symbols-outlined text-[18px]">chat</span>
-              </a>
-            </div>
-          </div>
-        ))}
+        <div className="flex flex-col bg-secondary/10 p-2 rounded-xl border border-secondary/20">
+          <span className="text-[11px] text-secondary font-bold flex items-center gap-1">
+            <span className="material-symbols-outlined text-[14px]">wallet</span>
+            Líquido Real no Bolso
+          </span>
+          <span className="text-body-md font-black text-secondary mt-0.5">
+            R$ {netEstimatedEarnings.toFixed(2)}
+          </span>
+          <span className="text-[10px] text-secondary/80 font-bold">
+            {totalGrossEstimated > 0 ? `${Math.round((netEstimatedEarnings / totalGrossEstimated) * 100)}% de margem` : ''}
+          </span>
+        </div>
       </div>
 
       {/* CONFIRMATION MODAL (POD - Proof of Delivery) */}

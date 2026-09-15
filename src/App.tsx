@@ -13,10 +13,33 @@ import { EmpresaModule } from './modules/empresa/EmpresaModule';
 import { DriverModule } from './modules/driver/DriverModule';
 
 export default function App() {
-  // Check URL query parameters for direct links (?mode=motorista&standalone=true)
-  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-  const initialUrlMode = urlParams?.get('mode');
-  const isStandaloneDriver = urlParams?.get('standalone') === 'true' || urlParams?.get('pwa') === 'true';
+  // Check URL query parameters or hash for direct links (?mode=motorista or #motorista)
+  const getModeFromUrl = (): { mode: AppMode | null; isStandalone: boolean } => {
+    if (typeof window === 'undefined') return { mode: null, isStandalone: false };
+    
+    // 1. Check query parameters (?mode=motorista)
+    const urlParams = new URLSearchParams(window.location.search);
+    const qMode = urlParams.get('mode');
+    const qStandalone = urlParams.get('standalone') === 'true' || urlParams.get('pwa') === 'true';
+    if (qMode === 'motorista' || qMode === 'empresa') {
+      return { mode: qMode, isStandalone: qStandalone };
+    }
+
+    // 2. Check hash (#motorista or #driver)
+    const hash = window.location.hash.toLowerCase().replace('#', '');
+    if (hash.includes('motorista') || hash.includes('driver')) {
+      return { mode: 'motorista', isStandalone: hash.includes('standalone') };
+    }
+    if (hash.includes('empresa')) {
+      return { mode: 'empresa', isStandalone: false };
+    }
+
+    return { mode: null, isStandalone: false };
+  };
+
+  const initialUrlInfo = getModeFromUrl();
+  const initialUrlMode = initialUrlInfo.mode;
+  const isStandaloneDriver = initialUrlInfo.isStandalone;
 
   // App Mode: 'empresa' vs 'motorista'
   const [appMode, setAppMode] = useState<AppMode>(() => {
@@ -105,13 +128,34 @@ export default function App() {
 
   const [activeDriverRouteId, setActiveDriverRouteId] = useState<string>('driver-route-01');
 
-  // Persist appMode
+  // Persist appMode and listen to hash/URL changes
   useEffect(() => {
     try {
       localStorage.setItem('rotasmart_app_mode', appMode);
     } catch {
       // ignore
     }
+  }, [appMode]);
+
+  useEffect(() => {
+    const handleUrlChange = () => {
+      const urlInfo = getModeFromUrl();
+      if (urlInfo.mode && urlInfo.mode !== appMode) {
+        setAppMode(urlInfo.mode);
+        if (urlInfo.mode === 'motorista') {
+          setCurrentTab('driver-rotas');
+        } else {
+          setCurrentTab('dashboard');
+        }
+      }
+    };
+
+    window.addEventListener('hashchange', handleUrlChange);
+    window.addEventListener('popstate', handleUrlChange);
+    return () => {
+      window.removeEventListener('hashchange', handleUrlChange);
+      window.removeEventListener('popstate', handleUrlChange);
+    };
   }, [appMode]);
 
   // Persist drivers

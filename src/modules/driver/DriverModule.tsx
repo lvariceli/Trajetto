@@ -6,6 +6,8 @@
 import React from 'react';
 import { ActiveTab, DriverCustomRoute, DriverExpense, DriverIncome } from '../../types';
 import { DriverRoutesScreen } from '../../screens/DriverRoutesScreen';
+import { DriverTrajectoryScreen } from '../../screens/DriverTrajectoryScreen';
+import { DriverEfficiencyScreen } from '../../screens/DriverEfficiencyScreen';
 import { DriverExecutionScreen } from '../../screens/DriverExecutionScreen';
 import { DriverFinanceScreen } from '../../screens/DriverFinanceScreen';
 import { DriverProfileScreen } from '../../screens/DriverProfileScreen';
@@ -45,6 +47,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
 }) => {
   return (
     <>
+      {/* 1. Rotas: Cadastrar novas rotas de forma clean e gerenciar lista */}
       {currentTab === 'driver-rotas' && (
         <DriverRoutesScreen
           onNavigate={onNavigate}
@@ -60,6 +63,28 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
         />
       )}
 
+      {/* 2. Trajeto / Roteirização: Sequenciamento de paradas e mapa interativo */}
+      {currentTab === 'driver-trajeto' && (
+        <DriverTrajectoryScreen
+          onNavigate={onNavigate}
+          driverRoutes={driverRoutes}
+          onUpdateDriverRoutes={onUpdateDriverRoutes}
+          activeRouteId={activeDriverRouteId}
+          onSelectActiveRouteId={onSelectActiveRouteId}
+        />
+      )}
+
+      {/* 3. Eficiência: Gráficos de Ocupação volumétrica (m3), carga e calculadora */}
+      {currentTab === 'driver-eficiencia' && (
+        <DriverEfficiencyScreen
+          onNavigate={onNavigate}
+          driverRoutes={driverRoutes}
+          activeRouteId={activeDriverRouteId}
+          onSelectActiveRouteId={onSelectActiveRouteId}
+        />
+      )}
+
+      {/* 4. Entregas em Campo: Baixa rápida, canhotos e comprovantes */}
       {currentTab === 'driver-entregas' && (
         <DriverExecutionScreen
           onNavigate={onNavigate}
@@ -69,6 +94,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
         />
       )}
 
+      {/* 5. Financeiro: Despesas, recebimentos e lucros líquidos */}
       {currentTab === 'driver-financeiro' && (
         <DriverFinanceScreen
           onNavigate={onNavigate}
@@ -81,6 +107,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({
         />
       )}
 
+      {/* 6. Perfil / PIX */}
       {currentTab === 'driver-perfil' && (
         <DriverProfileScreen
           onNavigate={onNavigate}
