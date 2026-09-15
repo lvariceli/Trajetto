@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DriverExpense, DriverIncome, DriverCustomRoute, ActiveTab } from '../types';
+import { DriverEfficiencyUtilizationWidget } from '../components/DriverEfficiencyUtilizationWidget';
 
 interface DriverFinanceScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -21,7 +22,7 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
   activeRouteId,
 }) => {
   const currentRoute = driverRoutes.find((r) => r.id === activeRouteId) || driverRoutes[0];
-  const [activeTab, setActiveTab] = useState<'resumo' | 'despesas' | 'recebimentos' | 'fechamento'>('resumo');
+  const [activeTab, setActiveTab] = useState<'resumo' | 'despesas' | 'recebimentos' | 'fechamento' | 'eficiencia'>('resumo');
   const [showAddExpenseModal, setShowAddExpenseModal] = useState(false);
   const [showAddIncomeModal, setShowAddIncomeModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -357,7 +358,28 @@ export const DriverFinanceScreen: React.FC<DriverFinanceScreenProps> = ({
           <span className="material-symbols-outlined text-[18px]">ios_share</span>
           <span>Fechamento &amp; PIX</span>
         </button>
+
+        <button
+          onClick={() => setActiveTab('eficiencia')}
+          className={`px-3.5 py-2 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-1.5 transition-colors ${
+            activeTab === 'eficiencia'
+              ? 'bg-secondary text-on-secondary shadow-sm'
+              : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[18px]">monitoring</span>
+          <span>Eficiência &amp; Veículo</span>
+        </button>
       </div>
+
+      {/* TAB CONTENT: Eficiência & Veículo (Recharts) */}
+      {activeTab === 'eficiencia' && (
+        <DriverEfficiencyUtilizationWidget
+          currentRoute={currentRoute}
+          routes={driverRoutes}
+          onStartNavigation={() => onNavigate('driver-entregas')}
+        />
+      )}
 
       {/* TAB CONTENT: Resumo */}
       {activeTab === 'resumo' && (

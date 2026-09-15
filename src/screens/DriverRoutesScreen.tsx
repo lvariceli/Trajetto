@@ -15,6 +15,7 @@ import { DriverBatchImportModal } from '../components/DriverBatchImportModal';
 import { DriverPreDepartureOptimizer } from '../components/DriverPreDepartureOptimizer';
 import { DriverRoutesArchiveView } from '../components/DriverRoutesArchiveView';
 import { DriverDeliveryProofModal } from '../components/DriverDeliveryProofModal';
+import { DriverEfficiencyUtilizationWidget } from '../components/DriverEfficiencyUtilizationWidget';
 
 interface DriverRoutesScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -50,7 +51,7 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
     }
   };
 
-  const [mainTab, setMainTab] = useState<'ativas' | 'historico'>('ativas');
+  const [mainTab, setMainTab] = useState<'ativas' | 'historico' | 'eficiencia'>('ativas');
   const [selectedProofStop, setSelectedProofStop] = useState<DriverDeliveryStop | null>(null);
   const [showNewRouteModal, setShowNewRouteModal] = useState(false);
   const [showAddStopModal, setShowAddStopModal] = useState(false);
@@ -467,7 +468,7 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
 
       {/* Top View Mode Switcher: Planejamento / Hoje vs Arquivo & Histórico */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant/20 pb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={() => setMainTab('ativas')}
             className={`px-4 py-2.5 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-2 transition-all ${
@@ -478,6 +479,21 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
           >
             <span className="material-symbols-outlined text-[20px]">alt_route</span>
             <span>Rotas de Hoje &amp; Planejamento</span>
+          </button>
+
+          <button
+            onClick={() => setMainTab('eficiencia')}
+            className={`px-4 py-2.5 rounded-xl font-label-md font-bold text-body-sm flex items-center gap-2 transition-all ${
+              mainTab === 'eficiencia'
+                ? 'bg-secondary text-on-secondary shadow-md'
+                : 'bg-surface-container hover:bg-surface-container-highest text-on-surface border border-outline-variant/25'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[20px]">monitoring</span>
+            <span>Eficiência &amp; Veículo</span>
+            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-secondary/20 text-secondary">
+              Recharts
+            </span>
           </button>
 
           <button
@@ -502,16 +518,16 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
 
         {mainTab === 'ativas' && (
           <button
-            onClick={() => setMainTab('historico')}
+            onClick={() => setMainTab('eficiencia')}
             className="text-body-xs text-secondary hover:underline flex items-center gap-1 font-semibold self-start sm:self-auto py-1"
           >
-            <span className="material-symbols-outlined text-[16px]">history</span>
-            <span>Consultar entregas do início do mês</span>
+            <span className="material-symbols-outlined text-[16px]">monitoring</span>
+            <span>Ver gráficos de cubagem e economia</span>
           </button>
         )}
       </div>
 
-      {/* RENDER ARCHIVE VIEW OR ACTIVE ROUTE PLANNING */}
+      {/* RENDER ARCHIVE VIEW, EFFICIENCY VIEW OR ACTIVE ROUTE PLANNING */}
       {mainTab === 'historico' ? (
         <DriverRoutesArchiveView
           routes={driverRoutes}
@@ -522,6 +538,14 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
           }}
           activeRouteId={activeRouteId}
           onOpenLiveExecution={() => onNavigate('driver-entregas')}
+        />
+      ) : mainTab === 'eficiencia' ? (
+        <DriverEfficiencyUtilizationWidget
+          currentRoute={currentRoute}
+          routes={driverRoutes}
+          profile={profile}
+          onSelectRoute={(id) => handleSelectRoute(id)}
+          onStartNavigation={() => onNavigate('driver-entregas')}
         />
       ) : (
         <>
@@ -697,6 +721,17 @@ export const DriverRoutesScreen: React.FC<DriverRoutesScreenProps> = ({
           route={currentRoute}
           onUpdateRoutePricing={handleUpdateRoutePricing}
           onSyncToFinance={handleSyncToFinance}
+        />
+      )}
+
+      {/* Driver Efficiency & Vehicle Utilization Widget (Recharts) */}
+      {currentRoute && (
+        <DriverEfficiencyUtilizationWidget
+          currentRoute={currentRoute}
+          routes={driverRoutes}
+          profile={profile}
+          onSelectRoute={(id) => handleSelectRoute(id)}
+          onStartNavigation={() => onNavigate('driver-entregas')}
         />
       )}
 

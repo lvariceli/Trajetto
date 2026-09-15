@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ActiveTab, RouteSummary } from '../types';
+import { RouteEfficiencyUtilizationWidget } from '../components/RouteEfficiencyUtilizationWidget';
 
 interface DashboardScreenProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -223,37 +224,14 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
       </div>
 
-      {/* Network Efficiency Chart */}
-      <div className="p-space-md rounded-xl bg-surface-container-low shadow-sm flex flex-col space-y-space-xs border border-outline-variant/15">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-space-2xs">
-            <span className="material-symbols-outlined text-[18px] text-primary">insights</span>
-            <span className="font-headline-md text-headline-md font-bold text-on-surface">Eficiência da Malha</span>
-          </div>
-          <span className="font-label-sm text-label-sm text-secondary font-bold bg-secondary/15 px-2 py-0.5 rounded-full">-18.4% KM</span>
-        </div>
-
-        <div className="space-y-2 pt-1">
-          <div>
-            <div className="flex justify-between text-label-sm font-label-sm text-on-surface-variant mb-1">
-              <span>Ocupação Volumétrica Média</span>
-              <span className="text-on-surface font-semibold">84.2% (Meta 80%)</span>
-            </div>
-            <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden flex">
-              <div className="h-full bg-primary rounded-full transition-all duration-700" style={{ width: '84.2%' }}></div>
-            </div>
-          </div>
-          <div>
-            <div className="flex justify-between text-label-sm font-label-sm text-on-surface-variant mb-1">
-              <span>Economia de Trajeto vs. Rota Manual</span>
-              <span className="text-secondary font-semibold">640 km poupados</span>
-            </div>
-            <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden flex">
-              <div className="h-full bg-secondary rounded-full transition-all duration-700" style={{ width: '76%' }}></div>
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* Route Efficiency Metrics & Vehicle Utilization Widget (Recharts) */}
+      <RouteEfficiencyUtilizationWidget
+        routes={routes}
+        onSelectRoute={(id) => {
+          onSelectRoute(id);
+          onNavigate('cockpit-rotas');
+        }}
+      />
 
       {/* Active Routes List */}
       <div className="flex flex-col space-y-space-xs pt-space-xs">
