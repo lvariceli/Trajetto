@@ -1,0 +1,10 @@
+{
+  "name": "Trajetto",
+  "description": "Plataforma logística dual: visão Empresa (despacho, roteirização VRP, cadastro de condutores, combustível e repasses) e visão Motorista (criação de rotas próprias, baixas com comprovante/assinatura, controle de custos e recebimentos).",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
